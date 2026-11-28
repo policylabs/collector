@@ -114,8 +114,8 @@ func LoadDefaultRepositoryTypes() error {
 		gitsign.TypeMoniker: gitsign.Reassemble,
 		pypi.TypeMoniker:    pypi.Reassemble,
 	} {
-		if err := RegisterReassembler(t, reassembler); err != nil {
-			if !errors.Is(err, ErrTypeAlreadyRegistered) {
+		if err := repository.RegisterReassembler(t, reassembler); err != nil {
+			if !errors.Is(err, repository.ErrReassemblerRegistered) {
 				errs = append(errs, err)
 			}
 		}

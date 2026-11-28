@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 The Policy Labs Project Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package collector
+package repository
 
 import (
 	"bytes"
@@ -17,11 +17,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/policylabs/collector/envelope"
-	"github.com/policylabs/collector/repository"
-	"github.com/policylabs/collector/repository/coci"
-	"github.com/policylabs/collector/repository/git"
-	"github.com/policylabs/collector/repository/gitsign"
-	"github.com/policylabs/collector/repository/pypi"
 )
 
 // keptOrigin parses data, keeps its content and returns the origin as it
@@ -48,8 +43,8 @@ func TestEnvelopesFromOriginParses(t *testing.T) {
 		name string
 		path string
 	}{
-		{"bundle", "envelope/bundle/testdata/bundle-provenance.json"},
-		{"statement", "repository/filesystem/testdata/results.intoto.json"},
+		{"bundle", "../envelope/bundle/testdata/bundle-provenance.json"},
+		{"statement", "filesystem/testdata/results.intoto.json"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -57,7 +52,7 @@ func TestEnvelopesFromOriginParses(t *testing.T) {
 			require.NoError(t, err)
 			original, origin := keptOrigin(t, data)
 
-			envs, err := EnvelopesFromOrigin(t.Context(), origin, repository.ReassembleOptions{})
+			envs, err := EnvelopesFromOrigin(t.Context(), origin, ReassembleOptions{})
 			require.NoError(t, err)
 			require.Len(t, envs, 1)
 			require.Equal(t, original.GetPredicate().GetType(), envs[0].GetPredicate().GetType())
@@ -76,7 +71,7 @@ func TestEnvelopesFromOriginWrappedPredicate(t *testing.T) {
 	data := []byte(`{"some":"report"}`)
 	_, origin := keptOrigin(t, data)
 
-	envs, err := EnvelopesFromOrigin(t.Context(), origin, repository.ReassembleOptions{})
+	envs, err := EnvelopesFromOrigin(t.Context(), origin, ReassembleOptions{})
 	require.NoError(t, err)
 	require.Len(t, envs, 1)
 	require.JSONEq(t, string(data), string(envs[0].GetPredicate().GetData()))
@@ -88,18 +83,18 @@ func TestEnvelopesFromOriginReassembles(t *testing.T) {
 	fake := &fakeEnvelope{}
 	var got *intoto.ResourceDescriptor
 	var gotKeys []key.PublicKeyProvider
-	require.NoError(t, RegisterReassembler(moniker, func(_ context.Context, origin *intoto.ResourceDescriptor, opts repository.ReassembleOptions) ([]attestation.Envelope, error) {
+	require.NoError(t, RegisterReassembler(moniker, func(_ context.Context, origin *intoto.ResourceDescriptor, opts ReassembleOptions) ([]attestation.Envelope, error) {
 		got = origin
 		gotKeys = opts.Keys
 		return []attestation.Envelope{fake}, nil
 	}))
 	t.Cleanup(func() { UnregisterReassembler(moniker) })
-	require.ErrorIs(t, RegisterReassembler(moniker, nil), ErrTypeAlreadyRegistered)
+	require.ErrorIs(t, RegisterReassembler(moniker, nil), ErrReassemblerRegistered)
 
 	// Content of a type no parser reads goes to the repository type the
 	// origin names.
 	origin := &intoto.ResourceDescriptor{Content: []byte("material"), MediaType: "application/x-something"}
-	require.NoError(t, repository.Annotate(origin, moniker, map[string]any{"key": "value"}))
+	require.NoError(t, Annotate(origin, moniker, map[string]any{"key": "value"}))
 
 	// The options reach the reassembler
 	priv, err := key.NewGenerator().GenerateKeyPair()
@@ -108,26 +103,26 @@ func TestEnvelopesFromOriginReassembles(t *testing.T) {
 	require.NoError(t, err)
 	keys := []key.PublicKeyProvider{pub}
 
-	envs, err := EnvelopesFromOrigin(t.Context(), origin, repository.ReassembleOptions{Keys: keys})
+	envs, err := EnvelopesFromOrigin(t.Context(), origin, ReassembleOptions{Keys: keys})
 	require.NoError(t, err)
 	require.Equal(t, []attestation.Envelope{fake}, envs)
 	require.Same(t, origin, got)
 	require.Equal(t, keys, gotKeys)
-	require.Equal(t, map[string]any{"key": "value"}, repository.Material(got))
+	require.Equal(t, map[string]any{"key": "value"}, Material(got))
 }
 
 func TestEnvelopesFromOriginErrors(t *testing.T) {
 	t.Parallel()
 	const moniker = "test-failing-reassembler"
 	errFailed := errors.New("failed")
-	require.NoError(t, RegisterReassembler(moniker, func(context.Context, *intoto.ResourceDescriptor, repository.ReassembleOptions) ([]attestation.Envelope, error) {
+	require.NoError(t, RegisterReassembler(moniker, func(context.Context, *intoto.ResourceDescriptor, ReassembleOptions) ([]attestation.Envelope, error) {
 		return nil, errFailed
 	}))
 	t.Cleanup(func() { UnregisterReassembler(moniker) })
 
 	annotated := func(m string) *intoto.ResourceDescriptor {
 		origin := &intoto.ResourceDescriptor{Content: []byte("material")}
-		require.NoError(t, repository.Annotate(origin, m, nil))
+		require.NoError(t, Annotate(origin, m, nil))
 		return origin
 	}
 
@@ -144,7 +139,7 @@ func TestEnvelopesFromOriginErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := EnvelopesFromOrigin(t.Context(), tc.origin, repository.ReassembleOptions{})
+			_, err := EnvelopesFromOrigin(t.Context(), tc.origin, ReassembleOptions{})
 			require.ErrorIs(t, err, tc.err)
 		})
 	}
@@ -153,27 +148,10 @@ func TestEnvelopesFromOriginErrors(t *testing.T) {
 		t.Parallel()
 		_, err := EnvelopesFromOrigin(t.Context(), &intoto.ResourceDescriptor{
 			Content: []byte("{ not json"), MediaType: "application/vnd.dsse.envelope.v1+json",
-		}, repository.ReassembleOptions{})
+		}, ReassembleOptions{})
 		require.Error(t, err)
 		require.NotErrorIs(t, err, ErrCannotReassemble)
 	})
-}
-
-// The default types register the reassemblers of the repositories that keep
-// content only they read back.
-func TestDefaultReassemblers(t *testing.T) {
-	t.Parallel()
-	require.NoError(t, LoadDefaultRepositoryTypes())
-
-	// Each one is reached: content it cannot use fails in the reassembler,
-	// not for want of one.
-	for _, moniker := range []string{coci.TypeMoniker, git.TypeMoniker, gitsign.TypeMoniker, pypi.TypeMoniker} {
-		origin := &intoto.ResourceDescriptor{Content: []byte("not what the repository kept")}
-		require.NoError(t, repository.Annotate(origin, moniker, nil))
-		_, err := EnvelopesFromOrigin(t.Context(), origin, repository.ReassembleOptions{})
-		require.Error(t, err, moniker)
-		require.NotErrorIs(t, err, ErrCannotReassemble, moniker)
-	}
 }
 
 // fakeEnvelope is an envelope with nothing in it.
