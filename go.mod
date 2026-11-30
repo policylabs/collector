@@ -29,7 +29,7 @@ require (
 	github.com/openvex/go-vex v0.2.9
 	github.com/package-url/packageurl-go v0.1.7
 	github.com/policylabs/predicates v0.6.0
-	github.com/policylabs/signer v0.6.8
+	github.com/policylabs/signer v0.7.0
 	github.com/protobom/protobom v0.7.0
 	github.com/regclient/regclient v0.11.7
 	github.com/sigstore/gitsign v0.17.1
