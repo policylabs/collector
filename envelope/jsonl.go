@@ -59,6 +59,7 @@ func (jlp *JsonlParser) ParseFile(path string) ([]attestation.Envelope, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening file: %w", err)
 	}
+	defer f.Close() //nolint:errcheck // read only
 	return jlp.ParseStream(f)
 }
 

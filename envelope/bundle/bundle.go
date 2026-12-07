@@ -40,6 +40,7 @@ func (p *Parser) ParseFile(path string) ([]attestation.Envelope, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening file: %w", err)
 	}
+	defer f.Close() //nolint:errcheck // read only
 	envs, err := p.ParseStream(f)
 	if err != nil {
 		return nil, err
