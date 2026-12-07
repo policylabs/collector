@@ -84,6 +84,7 @@ func parseJsonlFile(opts *attestation.FetchOptions, path string, filterset *atte
 	if err != nil {
 		return nil, fmt.Errorf("opening %q: %w", path, err)
 	}
+	defer f.Close() //nolint:errcheck // read only
 	if filterset == nil {
 		filterset = &attestation.FilterSet{}
 	}
