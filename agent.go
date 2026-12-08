@@ -11,6 +11,7 @@ import (
 
 	"github.com/nozzle/throttler"
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 	"github.com/sirupsen/logrus"
 
@@ -32,7 +33,7 @@ func New(funcs ...InitFunction) (*Agent, error) {
 			return nil, err
 		}
 	}
-	agent.distributeKeysTo(agent.Repositories...)
+	agent.equip(agent.Repositories...)
 	return agent, nil
 }
 
@@ -70,14 +71,42 @@ func (agent *Agent) distributeKeysTo(repos ...attestation.Repository) {
 	}
 }
 
+// distributeVerifierTo hands the agent's verifier to the given
+// repositories if they implement the repository.BundleVerifier interface.
+func (agent *Agent) distributeVerifierTo(repos ...attestation.Repository) {
+	if agent.Options.Verifier == nil {
+		return
+	}
+	for _, r := range repos {
+		if bv, ok := r.(repository.BundleVerifier); ok {
+			bv.SetVerifier(agent.Options.Verifier)
+		}
+	}
+}
+
+// equip hands the repositories what the agent holds to verify
+// signatures with: its keys and its verifier.
+func (agent *Agent) equip(repos ...attestation.Repository) {
+	agent.distributeKeysTo(repos...)
+	agent.distributeVerifierTo(repos...)
+}
+
 func (agent *Agent) AddRepositoryFromString(init string) error {
 	repo, err := RepositoryFromString(init)
 	if err != nil {
 		return fmt.Errorf("building repo: %w", err)
 	}
 	agent.Repositories = append(agent.Repositories, repo)
-	agent.distributeKeysTo(repo)
+	agent.equip(repo)
 	return nil
+}
+
+// SetVerifier sets the verifier of the agent and hands it to all
+// currently registered repositories that verify bundles. See
+// WithVerifier.
+func (agent *Agent) SetVerifier(v *signer.Verifier) {
+	agent.Options.Verifier = v
+	agent.distributeVerifierTo(agent.Repositories...)
 }
 
 // AddKeys appends verification keys to the agent and distributes them
@@ -90,7 +119,7 @@ func (agent *Agent) AddKeys(keys ...key.PublicKeyProvider) {
 // AddRepsitory adds a new repository to collect attestations
 func (agent *Agent) AddRepository(repos ...attestation.Repository) error {
 	agent.Repositories = append(agent.Repositories, repos...)
-	agent.distributeKeysTo(repos...)
+	agent.equip(repos...)
 	return nil
 }
 

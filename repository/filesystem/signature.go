@@ -16,9 +16,11 @@ import (
 	"github.com/carabiner-dev/hasher"
 	gointoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/signer"
 	sapi "github.com/policylabs/signer/api/v1"
 	"github.com/policylabs/signer/key"
 	"github.com/policylabs/signer/options"
+	pkiverifier "github.com/policylabs/signer/pki/verifier"
 	sigstore "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
 	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
 	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
@@ -226,20 +228,51 @@ func (c *Collector) processRawSignature(ctx context.Context, path, ext string, f
 	return envs
 }
 
-// verifySigstoreBundle verifies a parsed sigstore bundle and extracts
-// the signing identity from its certificate. It verifies with the verifier
-// shared by the whole process: building one resolves the sigstore trusted
-// roots (a TUF refresh over the network when the embedded ones have aged),
-// which a directory or a release with many bundles must not pay per file.
+// verifySigstoreBundle verifies a parsed sigstore bundle and tells who
+// signed it. Unless the collector was given a verifier, it verifies with
+// the one shared by the whole process: building one resolves the sigstore
+// trusted roots (a TUF refresh over the network when the embedded ones
+// have aged), which a directory or a release with many bundles must not
+// pay per file.
+//
+// A bundle signed with a certificate that is neither sigstore's nor a
+// SPIFFE SVID is one of an organization's PKI. It verifies only with a
+// verifier that trusts that PKI, and its signer is the one the
+// certificate names.
 func (c *Collector) verifySigstoreBundle(bundle *sigstore.Bundle) (*sapi.Verification, error) {
-	if _, err := verifier.Default().VerifyParsedBundle(
-		&sgbundle.Bundle{Bundle: bundle},
-		options.WithSkipIdentityCheck(true),
-	); err != nil {
+	v := c.Verifier
+	if v == nil {
+		v = verifier.Default()
+	}
+	parsed := &sgbundle.Bundle{Bundle: bundle}
+
+	if pkiverifier.Handles(parsed) {
+		return verifyPKIBundle(v, parsed)
+	}
+
+	if _, err := v.VerifyParsedBundle(parsed, options.WithSkipIdentityCheck(true)); err != nil {
 		return nil, fmt.Errorf("verifying sigstore bundle: %w", err)
 	}
 
 	return c.extractSigstoreIdentity(bundle)
+}
+
+// verifyPKIBundle verifies a bundle signed with a certificate of an
+// organization's PKI. The verification names the signer as X.509
+// identities, one under each trusted certificate its chain leads to.
+func verifyPKIBundle(v *signer.Verifier, bundle *sgbundle.Bundle) (*sapi.Verification, error) {
+	verification, err := v.VerifyStatement(
+		&signer.BundleArtifact{Bundle: bundle}, options.WithSkipIdentityCheck(true),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("verifying bundle signed with a PKI certificate: %w", err)
+	}
+	if sig := verification.GetSignature(); !sig.GetVerified() {
+		return nil, fmt.Errorf(
+			"bundle signed with a PKI certificate did not verify (%s): %s", sig.GetStatus(), sig.GetError(),
+		)
+	}
+	return verification, nil
 }
 
 // extractSigstoreIdentity extracts the signing identity from the sigstore

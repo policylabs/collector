@@ -12,6 +12,7 @@ import (
 
 	sbomfslib "github.com/carabiner-dev/sbomfs"
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 	"github.com/protobom/protobom/pkg/formats"
 	"github.com/protobom/protobom/pkg/mod"
@@ -39,8 +40,12 @@ var (
 type Collector struct {
 	Options Options
 	Keys    []key.PublicKeyProvider
-	doc     *sbom.Document
-	fs      *sbomfslib.FS
+
+	// Verifier verifies the sigstore bundles found next to the files
+	// read. When nil it is the verifier shared by the whole process.
+	Verifier *signer.Verifier
+	doc      *sbom.Document
+	fs       *sbomfslib.FS
 }
 
 func New(funcs ...optFn) (*Collector, error) {
@@ -76,11 +81,18 @@ func (c *Collector) SetKeys(keys []key.PublicKeyProvider) {
 	c.Keys = keys
 }
 
+// SetVerifier sets the verifier of the sigstore bundles found next to
+// the files of the SBOM filesystem.
+func (c *Collector) SetVerifier(v *signer.Verifier) {
+	c.Verifier = v
+}
+
 // Fetch queries the sbomfs and retrieves any attestations stored as properties.
 func (c *Collector) Fetch(ctx context.Context, opts attestation.FetchOptions) ([]attestation.Envelope, error) {
 	fsOpts := []filesystem.OptFn{
 		filesystem.WithFS(c.fs),
 		filesystem.WithKey(c.Keys...),
+		filesystem.WithVerifier(c.Verifier),
 	}
 	if c.Options.Extensions != nil {
 		fsOpts = append(fsOpts, filesystem.WithExtensions(c.Options.Extensions))

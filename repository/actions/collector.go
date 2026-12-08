@@ -21,6 +21,7 @@ import (
 	"slices"
 
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 	"github.com/sirupsen/logrus"
 
@@ -51,6 +52,10 @@ type Collector struct {
 	Options Options
 	Keys    []key.PublicKeyProvider
 
+	// Verifier verifies the sigstore bundles found next to the files
+	// read. When nil it is the verifier shared by the whole process.
+	Verifier *signer.Verifier
+
 	// apiBaseURL is the GitHub REST endpoint derived from Options.Host. It is
 	// overridable in tests.
 	apiBaseURL string
@@ -79,6 +84,12 @@ func New(funcs ...optFn) (*Collector, error) {
 // attestations in the artifacts.
 func (c *Collector) SetKeys(keys []key.PublicKeyProvider) {
 	c.Keys = keys
+}
+
+// SetVerifier sets the verifier of the sigstore bundles found next to
+// the files in the artifacts.
+func (c *Collector) SetVerifier(v *signer.Verifier) {
+	c.Verifier = v
 }
 
 // Fetch downloads the run's matching artifacts and returns the attestations
@@ -191,7 +202,9 @@ func (c *Collector) readZip(ctx context.Context, opts attestation.FetchOptions, 
 		return nil, fmt.Errorf("opening zip archive: %w", err)
 	}
 
-	fsc, err := filesystem.New(filesystem.WithFS(zr), filesystem.WithKey(c.Keys...))
+	fsc, err := filesystem.New(
+		filesystem.WithFS(zr), filesystem.WithKey(c.Keys...), filesystem.WithVerifier(c.Verifier),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("creating filesystem collector: %w", err)
 	}

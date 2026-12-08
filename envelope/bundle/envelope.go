@@ -96,8 +96,9 @@ func (env *Envelope) GetVerification() attestation.Verification {
 	return env.GetStatement().GetVerification()
 }
 
-// Verify checks the bundle signatures against the sigstore or SPIFFE trust
-// material configured in the signer library and records the conclusion in
+// Verify checks the bundle signatures against the trust material of the
+// verifier (sigstore, SPIFFE, or the certificates of an organization's
+// PKI) and records the conclusion in
 // the predicate's verification data. Every conclusion is recorded, not
 // only success: an unsigned envelope, a bundle no configured verifier can
 // check, and a bundle whose signatures do not verify all leave a
@@ -111,7 +112,9 @@ func (env *Envelope) GetVerification() attestation.Verification {
 //
 // A *signer.Verifier among the arguments is used in place of the shared
 // default; everything else (keys, options meant for other envelope kinds)
-// is ignored.
+// is ignored. The shared default trusts no PKI: a bundle signed with a
+// certificate of one verifies only with a verifier that was given the
+// certificates to trust.
 func (e *Envelope) Verify(args ...any) error {
 	// If the bundle is already verified, don't retry
 	if v := e.GetVerification(); v != nil && v.GetVerified() {
