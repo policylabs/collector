@@ -78,6 +78,31 @@ If the `.sigstore.json` file contains a DSSE envelope bundle (i.e. it wraps a
 full attestation rather than a bare message signature), it is parsed as a
 regular attestation instead.
 
+#### Bundles signed with a certificate of your own PKI
+
+A bundle whose certificate is neither sigstore's nor a SPIFFE SVID was signed
+with a key and a certificate that an organization's own PKI issued. The
+collector verifies it only when it was given a verifier that trusts that PKI:
+
+```go
+v := signer.NewVerifier(func(o *options.Verifier) {
+    o.TrustedCertificatesPath = "corp-roots.pem"
+})
+c, err := filesystem.New(
+    filesystem.WithFS(os.DirFS("./release")),
+    filesystem.WithVerifier(v),
+)
+```
+
+Without one, the verifier shared by the whole process is used. It trusts
+sigstore only, so these bundles produce no attestation. The signature is checked
+against the digest in the bundle, so the artifact is not read here either. The
+digest has to be made with the hash the key signs with, and bundles signed with
+an Ed25519 key cannot be verified this way.
+
+For now the verifier is set on the filesystem collector itself. The release and
+git collectors, which delegate to it, do not pass one on yet.
+
 ## Virtual attestation format
 
 Virtual attestations use the predicate type:
@@ -92,8 +117,10 @@ The envelope's statement has:
   digest (computed for raw signatures, extracted from the bundle for sigstore).
 - **Predicate**: an empty JSON object (`{}`).
 - **Verification**: contains the verified signing identity — either a key ID
-  (for raw signatures) or a Sigstore identity with issuer and SAN (for sigstore
-  bundles).
+  (for raw signatures), a Sigstore identity with issuer and SAN (for sigstore
+  bundles), or an X.509 identity naming the signer under the trusted
+  certificate (`x509::<key fingerprint>::<kind>:<name>`, for bundles signed with
+  a PKI certificate).
 
 ## Configuring extensions
 

@@ -29,7 +29,7 @@ require (
 	github.com/openvex/go-vex v0.2.9
 	github.com/package-url/packageurl-go v0.1.7
 	github.com/policylabs/predicates v0.6.2
-	github.com/policylabs/signer v0.7.1-0.20261208045839-5dd54f4e7d62
+	github.com/policylabs/signer v0.7.1-0.20261208052434-7a1b65fcb1b9
 	github.com/protobom/protobom v0.7.0
 	github.com/regclient/regclient v0.12.0
 	github.com/sigstore/gitsign v0.17.1
@@ -221,7 +221,7 @@ require (
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/mod v0.42.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect

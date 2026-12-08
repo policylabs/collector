@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 	"github.com/sirupsen/logrus"
 
@@ -126,6 +127,18 @@ var WithKey = func(keys ...key.PublicKeyProvider) OptFn {
 	}
 }
 
+// WithVerifier sets the verifier of the sigstore bundles found next to
+// artifacts, in place of the one shared by the whole process. The shared
+// one trusts sigstore only: a verifier that was given the certificates
+// of an organization's PKI also verifies the bundles signed with a
+// certificate of it.
+var WithVerifier = func(v *signer.Verifier) OptFn {
+	return func(c *Collector) error {
+		c.Verifier = v
+		return nil
+	}
+}
+
 var _ attestation.Fetcher = (*Collector)(nil)
 
 // Collector is the filesystem collector
@@ -139,11 +152,22 @@ type Collector struct {
 	Path                     string
 	FS                       fs.FS
 	Keys                     []key.PublicKeyProvider
+
+	// Verifier verifies the sigstore bundles found next to artifacts.
+	// When nil it is the verifier shared by the whole process, which
+	// trusts sigstore only. See WithVerifier.
+	Verifier *signer.Verifier
 }
 
 // SetKeys sets the verification keys used by the collector.
 func (c *Collector) SetKeys(keys []key.PublicKeyProvider) {
 	c.Keys = keys
+}
+
+// SetVerifier sets the verifier of the sigstore bundles found next to
+// artifacts. See WithVerifier.
+func (c *Collector) SetVerifier(v *signer.Verifier) {
+	c.Verifier = v
 }
 
 // Fetch queries the repository and retrieves any attestations matching the query
