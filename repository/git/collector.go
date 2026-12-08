@@ -30,6 +30,7 @@ import (
 	"github.com/go-git/go-git/v5/storage/memory"
 	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 	"github.com/sirupsen/logrus"
 
@@ -81,6 +82,9 @@ type Collector struct {
 
 	synthesizer *gitobject.Synthesizer
 	keys        []key.PublicKeyProvider
+	// verifier verifies the sigstore bundles found next to the files of
+	// the checkout; nil is the verifier shared by the whole process.
+	verifier *signer.Verifier
 	// objects are the attestations describing the checked-out commit and,
 	// when the ref is an annotated tag, the tag; built once at clone.
 	objects []attestation.Envelope
@@ -155,6 +159,15 @@ func (c *Collector) SetKeys(keys []key.PublicKeyProvider) {
 	}
 }
 
+// SetVerifier sets the verifier of the sigstore bundles found next to
+// the files in the checkout.
+func (c *Collector) SetVerifier(v *signer.Verifier) {
+	c.verifier = v
+	if c.FSCollector != nil {
+		c.FSCollector.SetVerifier(v)
+	}
+}
+
 // clone clones the repository and sets up the filesystem and fs collector
 func (c *Collector) clone(ctx context.Context) error {
 	// For now we clone the data to memory, this could
@@ -202,6 +215,7 @@ func (c *Collector) clone(ctx context.Context) error {
 	if c.keys != nil {
 		fscollector.SetKeys(c.keys)
 	}
+	fscollector.SetVerifier(c.verifier)
 	c.FSCollector = fscollector
 
 	objects, err := c.describe(ctx, ref)

@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 )
 
@@ -50,6 +51,12 @@ type Options struct {
 	// Keys are verification keys that the agent distributes to repositories
 	// implementing the repository.SignatureVerifier interface.
 	Keys []key.PublicKeyProvider
+
+	// Verifier is handed to the repositories implementing the
+	// repository.BundleVerifier interface, to verify the sigstore
+	// bundles they find next to artifacts in place of the verifier
+	// shared by the whole process. See WithVerifier.
+	Verifier *signer.Verifier
 }
 
 type InitFunction func(*Agent) error
@@ -113,6 +120,23 @@ func WithKeepContent(keep bool) FetchOptionsFunc {
 func WithKeys(keys ...key.PublicKeyProvider) InitFunction {
 	return func(agent *Agent) error {
 		agent.Options.Keys = append(agent.Options.Keys, keys...)
+		return nil
+	}
+}
+
+// WithVerifier registers a verifier at the agent level. The agent hands
+// it to any repository that implements repository.BundleVerifier, which
+// then verifies the sigstore bundles it finds next to artifacts with it
+// and not with the verifier shared by the whole process. That one trusts
+// sigstore only: a verifier that was given the certificates of an
+// organization's PKI also verifies bundles signed with a certificate of
+// it.
+//
+// It does not verify the attestations the agent returns: whoever reads
+// them calls Verify on each, and can hand it the same verifier.
+func WithVerifier(v *signer.Verifier) InitFunction {
+	return func(agent *Agent) error {
+		agent.Options.Verifier = v
 		return nil
 	}
 }

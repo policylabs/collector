@@ -10,6 +10,7 @@ import (
 
 	"github.com/carabiner-dev/ghrfs"
 	"github.com/policylabs/attestation"
+	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
 
 	"github.com/policylabs/collector/filters"
@@ -64,6 +65,7 @@ func New(funcs ...optFn) (*Collector, error) {
 	fscollector, err := filesystem.New(
 		filesystem.WithFS(fs),
 		filesystem.WithKey(c.Keys...),
+		filesystem.WithVerifier(c.Verifier),
 		filesystem.WithExtensions(attestationExtensions(c.Options.Extensions)),
 	)
 	if err != nil {
@@ -78,6 +80,10 @@ type Collector struct {
 	Options Options
 	Keys    []key.PublicKeyProvider
 	Driver  attestation.Fetcher
+
+	// Verifier verifies the sigstore bundles found next to the release
+	// assets. When nil it is the verifier shared by the whole process.
+	Verifier *signer.Verifier
 
 	// GitHub REST hosts used when uploading attestations (Store). They default
 	// to the public GitHub endpoints and are overridable in tests.
@@ -94,6 +100,18 @@ func (c *Collector) SetKeys(keys []key.PublicKeyProvider) {
 	}
 	if ka, ok := c.Driver.(keyAcceptor); ok {
 		ka.SetKeys(keys)
+	}
+}
+
+// SetVerifier sets the verifier of the sigstore bundles found next to
+// the release assets and hands it to the inner driver if it takes one.
+func (c *Collector) SetVerifier(v *signer.Verifier) {
+	c.Verifier = v
+	type verifierAcceptor interface {
+		SetVerifier(*signer.Verifier)
+	}
+	if va, ok := c.Driver.(verifierAcceptor); ok {
+		va.SetVerifier(v)
 	}
 }
 

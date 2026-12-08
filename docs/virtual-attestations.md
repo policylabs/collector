@@ -100,8 +100,20 @@ against the digest in the bundle, so the artifact is not read here either. The
 digest has to be made with the hash the key signs with, and bundles signed with
 an Ed25519 key cannot be verified this way.
 
-For now the verifier is set on the filesystem collector itself. The release and
-git collectors, which delegate to it, do not pass one on yet.
+A program that collects through the agent gives the verifier to the agent,
+which hands it to every collector that verifies bundles:
+
+```go
+agent, err := collector.New(
+    collector.WithRepository(repo),
+    collector.WithVerifier(v),
+)
+```
+
+`agent.SetVerifier(v)` does the same on an agent that already exists. The
+verifier is for the bundles found next to artifacts. The attestations the agent
+returns are not verified by it: whoever reads them calls `Verify` on each, and
+can hand it the same verifier.
 
 ## Virtual attestation format
 
@@ -146,6 +158,8 @@ fscollector, err := filesystem.New(
 | Collector | Virtual attestation support | Notes |
 | --- | --- | --- |
 | **filesystem** (`fs`) | Yes | Core implementation lives here |
-| **release** | Yes | Delegates to filesystem; keys propagated via `SetKeys` |
+| **release** | Yes | Delegates to filesystem; keys propagated via `SetKeys`, the verifier via `SetVerifier` |
 | **git** | Yes | Delegates to filesystem |
+| **actions** | Yes | Delegates to filesystem for the files of each artifact |
+| **sbomfs** | Yes | Delegates to filesystem |
 | **All others** | No | Not filesystem-based |
