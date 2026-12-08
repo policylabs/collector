@@ -80,7 +80,9 @@ hDjayw2lL6wkyR9k1vWICQYbe4FqOZeulBbfWBU7/BKdtlwKRStEVEffvg==
 
 			// Check identity: the good key must be the recorded signer
 			require.Len(t, sv.GetSignature().GetIdentities(), 1)
-			require.Equal(t, goodKey.ID(), sv.GetSignature().GetIdentities()[0].GetKey().GetId())
+			// The signer is recorded by the fingerprint of its key, and
+			// still answers to the legacy id policies may pin.
+			require.Equal(t, goodKey.Fingerprint(), sv.GetSignature().GetIdentities()[0].GetKey().GetId())
 			require.True(t, verification.MatchesIdentity(&sapi.Identity{Key: &sapi.IdentityKey{Id: goodKey.ID()}}))
 			require.False(t, verification.MatchesIdentity(&sapi.Identity{Key: &sapi.IdentityKey{Id: badKey.ID()}}))
 		})
