@@ -29,7 +29,7 @@ require (
 	github.com/openvex/go-vex v0.2.9
 	github.com/package-url/packageurl-go v0.1.7
 	github.com/policylabs/predicates v0.6.2
-	github.com/policylabs/signer v0.7.1-0.20261208052434-7a1b65fcb1b9
+	github.com/policylabs/signer v0.8.0
 	github.com/protobom/protobom v0.7.0
 	github.com/regclient/regclient v0.12.0
 	github.com/sigstore/gitsign v0.17.1
@@ -107,7 +107,7 @@ require (
 	github.com/emirpasic/gods v1.18.1 // indirect
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
-	github.com/go-chi/chi/v5 v5.3.1 // indirect
+	github.com/go-chi/chi/v5 v5.5.0 // indirect
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.9 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
