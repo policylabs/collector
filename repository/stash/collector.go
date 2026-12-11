@@ -220,28 +220,26 @@ func subjectFilters(predicateType string, subjects []attestation.Subject) []*sta
 	return out
 }
 
+// listPageSize is how many attestations are asked of stash at a time: the
+// most it returns in a page, so a listing takes as few round trips as it
+// can.
+const listPageSize = 1000
+
 // query runs each filter set against stash, merges the matches deduplicated
 // by attestation id — the same attestation commonly matches several of the
 // expanded filters — and then fetches and parses each raw attestation once.
+//
+// Every listing is read to its end. Stash may apply a filter to a page
+// after reading it, so a page can come back with fewer matches than asked
+// for, or none, and still not be the last: only an empty cursor says there
+// is nothing more. Stopping at the first page would miss evidence without
+// any sign of it.
 func (c *Collector) query(ctx context.Context, opts attestation.FetchOptions, filters []*stashclient.Filters) ([]attestation.Envelope, error) {
-	var cursor *stashclient.Cursor
-	if opts.Limit > 0 {
-		cursor = &stashclient.Cursor{Limit: opts.Limit}
-	}
-
 	seen := map[string]bool{}
 	ids := []string{}
 	for _, filter := range filters {
-		result, err := c.client.ListAttestations(ctx, c.Options.Org, c.Options.Namespace, filter, cursor)
-		if err != nil {
-			return nil, fmt.Errorf("listing attestations: %w", err)
-		}
-		for _, att := range result.Attestations {
-			if att == nil || seen[att.ID] {
-				continue
-			}
-			seen[att.ID] = true
-			ids = append(ids, att.ID)
+		if err := c.list(ctx, opts.Limit, filter, seen, &ids); err != nil {
+			return nil, err
 		}
 	}
 
@@ -264,4 +262,35 @@ func (c *Collector) query(ctx context.Context, opts attestation.FetchOptions, fi
 		envelopes = envelopes[:opts.Limit]
 	}
 	return envelopes, nil
+}
+
+// list reads one filter's listing page by page, adding the ids not seen
+// before to ids. With a limit it stops once ids holds that many; without
+// one it reads until stash says there is no more.
+func (c *Collector) list(ctx context.Context, limit int, filter *stashclient.Filters, seen map[string]bool, ids *[]string) error {
+	cursor := &stashclient.Cursor{Limit: listPageSize}
+	if limit > 0 && limit < listPageSize {
+		cursor.Limit = limit
+	}
+	for {
+		if limit > 0 && len(*ids) >= limit {
+			return nil
+		}
+		result, err := c.client.ListAttestations(ctx, c.Options.Org, c.Options.Namespace, filter, cursor)
+		if err != nil {
+			return fmt.Errorf("listing attestations: %w", err)
+		}
+		for _, att := range result.Attestations {
+			if att == nil || seen[att.ID] {
+				continue
+			}
+			seen[att.ID] = true
+			*ids = append(*ids, att.ID)
+		}
+		// A cursor that does not move would be read forever.
+		if result.NextCursor == "" || result.NextCursor == cursor.Token {
+			return nil
+		}
+		cursor = &stashclient.Cursor{Limit: cursor.Limit, Token: result.NextCursor}
+	}
 }
