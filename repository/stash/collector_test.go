@@ -6,6 +6,7 @@ package stash
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 
 	stashclient "github.com/carabiner-dev/stash/pkg/client"
@@ -29,6 +30,12 @@ type fakeStash struct {
 	listed []*stashclient.Filters
 	index  map[string][]string
 	raw    map[string][]byte
+
+	// pages, for a filter key, serves its listing in these pages instead
+	// of all at once: the cursor is the index of the next page. A page may
+	// be empty, as stash's are when it filters after reading.
+	pages   map[string][][]string
+	cursors []*stashclient.Cursor
 }
 
 // key renders a filter into the index key used by the fake.
@@ -42,9 +49,26 @@ func filterKey(f *stashclient.Filters) string {
 	return "all"
 }
 
-func (f *fakeStash) ListAttestations(_ context.Context, _, _ string, filters *stashclient.Filters, _ *stashclient.Cursor) (*stashclient.AttestationList, error) {
+func (f *fakeStash) ListAttestations(_ context.Context, _, _ string, filters *stashclient.Filters, cursor *stashclient.Cursor) (*stashclient.AttestationList, error) {
 	f.listed = append(f.listed, filters)
+	f.cursors = append(f.cursors, cursor)
 	list := &stashclient.AttestationList{}
+	if pages, ok := f.pages[filterKey(filters)]; ok {
+		n := 0
+		if cursor != nil && cursor.Token != "" {
+			var err error
+			if n, err = strconv.Atoi(cursor.Token); err != nil || n >= len(pages) {
+				return nil, fmt.Errorf("bad cursor %q", cursor.Token)
+			}
+		}
+		for _, id := range pages[n] {
+			list.Attestations = append(list.Attestations, &stashclient.Attestation{ID: id})
+		}
+		if n+1 < len(pages) {
+			list.NextCursor = strconv.Itoa(n + 1)
+		}
+		return list, nil
+	}
 	for _, id := range f.index[filterKey(filters)] {
 		list.Attestations = append(list.Attestations, &stashclient.Attestation{ID: id})
 	}
@@ -171,5 +195,90 @@ func TestSubjectFiltersSkipsEmptySubjects(t *testing.T) {
 	}
 	if filters[0].SubjectName != "named" {
 		t.Fatalf("filter subject name = %q", filters[0].SubjectName)
+	}
+}
+
+// A listing is read to its last page, through pages that hold no match:
+// stash filters by subject after reading a page, so only an empty cursor
+// ends a listing.
+func TestFetchReadsEveryPage(t *testing.T) {
+	fake := &fakeStash{
+		pages: map[string][][]string{
+			"gitCommit=" + testCommit: {{testAtt}, {}, {"att-2", testAtt}, {"att-3"}},
+		},
+		raw: map[string][]byte{
+			testAtt: bareStatement("https://example.com/one"),
+			"att-2": bareStatement("https://example.com/two"),
+			"att-3": bareStatement("https://example.com/three"),
+		},
+	}
+	c, err := New(WithOrg(testOrg), WithClient(fake))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	subjects := []attestation.Subject{digestSubject(map[string]string{"gitCommit": testCommit})}
+
+	envs, err := c.FetchBySubject(context.Background(), attestation.FetchOptions{}, subjects)
+	if err != nil {
+		t.Fatalf("FetchBySubject: %v", err)
+	}
+	if len(envs) != 3 {
+		t.Fatalf("fetched %d envelopes, want the 3 across every page", len(envs))
+	}
+	if len(fake.listed) != 4 {
+		t.Fatalf("issued %d list calls, want 4 (one per page)", len(fake.listed))
+	}
+	for i, cursor := range fake.cursors {
+		if cursor == nil || cursor.Limit != listPageSize {
+			t.Errorf("call %d asked for %+v, want pages of %d", i, cursor, listPageSize)
+		}
+	}
+
+	// A limit stops the reading once it is met, and caps what is returned.
+	fake.listed, fake.cursors = nil, nil
+	envs, err = c.FetchBySubject(context.Background(), attestation.FetchOptions{Limit: 2}, subjects)
+	if err != nil {
+		t.Fatalf("FetchBySubject (limit): %v", err)
+	}
+	if len(envs) != 2 {
+		t.Fatalf("fetched %d envelopes, want 2 (the limit)", len(envs))
+	}
+	if len(fake.listed) != 3 {
+		t.Fatalf("issued %d list calls, want 3: it stops at the page that meets the limit", len(fake.listed))
+	}
+	if fake.cursors[0].Limit != 2 {
+		t.Errorf("asked for pages of %d, want the limit", fake.cursors[0].Limit)
+	}
+}
+
+// loopingStash answers every listing with the cursor it was given, as a
+// store that never ends its listing would.
+type loopingStash struct {
+	stashclient.StashClient
+	calls int
+}
+
+func (l *loopingStash) ListAttestations(_ context.Context, _, _ string, _ *stashclient.Filters, cursor *stashclient.Cursor) (*stashclient.AttestationList, error) {
+	l.calls++
+	next := "again"
+	if cursor != nil && cursor.Token != "" {
+		next = cursor.Token
+	}
+	return &stashclient.AttestationList{NextCursor: next}, nil
+}
+
+// A cursor that does not move ends the listing instead of reading forever.
+func TestFetchStopsOnACursorThatDoesNotMove(t *testing.T) {
+	looping := &loopingStash{}
+	c, err := New(WithOrg(testOrg), WithClient(looping))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	envs, err := c.Fetch(context.Background(), attestation.FetchOptions{})
+	if err != nil || len(envs) != 0 {
+		t.Fatalf("Fetch = %d envelopes, %v", len(envs), err)
+	}
+	if looping.calls != 2 {
+		t.Errorf("listed %d times, want 2", looping.calls)
 	}
 }
