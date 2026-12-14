@@ -26,7 +26,7 @@ require (
 	github.com/olareg/olareg v0.2.2
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
-	github.com/openvex/go-vex v0.2.9
+	github.com/openvex/go-vex v0.2.10
 	github.com/package-url/packageurl-go v0.1.7
 	github.com/policylabs/predicates v0.6.2
 	github.com/policylabs/signer v0.8.0
