@@ -7,13 +7,16 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/carabiner-dev/ghrfs"
 	"github.com/policylabs/attestation"
 	"github.com/policylabs/signer"
 	"github.com/policylabs/signer/key"
+	"github.com/sirupsen/logrus"
 
 	"github.com/policylabs/collector/filters"
+	"github.com/policylabs/collector/internal/creds"
 	"github.com/policylabs/collector/repository/filesystem"
 )
 
@@ -33,6 +36,13 @@ var Build = func(istr string) (attestation.Repository, error) {
 }
 
 func New(funcs ...optFn) (*Collector, error) {
+	return NewWithContext(context.Background(), funcs...)
+}
+
+// NewWithContext is New with a context for what it does before returning:
+// reading the release from GitHub and downloading its attestations and the
+// files published beside them. When the context ends, so do they.
+func NewWithContext(ctx context.Context, funcs ...optFn) (*Collector, error) {
 	c := &Collector{
 		Options:        defaultOptions,
 		apiBaseURL:     defaultAPIBaseURL,
@@ -48,22 +58,43 @@ func New(funcs ...optFn) (*Collector, error) {
 		return nil, fmt.Errorf("validating options: %w", err)
 	}
 
-	fs, err := ghrfs.New(
+	downloaded := cacheExtensions(c.Options.Extensions)
+	rfs, err := ghrfs.NewWithContext(
+		ctx,
 		ghrfs.FromURL(
 			fmt.Sprintf("%s/releases/tag/%s", c.Options.RepoURL, c.Options.Tag),
 		),
 		ghrfs.WithToken(c.Options.Token),
+		ghrfs.WithEnvironmentToken(!c.Options.NoEnvironmentToken),
 		ghrfs.WithRetries(c.Options.Retries),
 		ghrfs.WithCache(true),
 		ghrfs.WithParallelDownloads(parallelDownloads),
-		ghrfs.WithCacheExtensions(cacheExtensions(c.Options.Extensions)),
+		ghrfs.WithCacheExtensions(downloaded),
+		ghrfs.WithCacheMaxSize(c.Options.MaxAssetSize),
+		ghrfs.WithCacheMaxTotalSize(c.Options.MaxTotalSize),
+		ghrfs.WithCacheMaxAssets(c.Options.MaxAssets),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("creating GHRFS from: %w", err)
 	}
+	c.release = rfs
+
+	// The driver reads what was downloaded and nothing else of its kind:
+	// a file the limits left out is not fetched later, one at a time.
+	bounded, err := newBoundedFS(rfs, rfs.Options.CachePath, downloaded, c.Options.MaxArtifactSize)
+	if err != nil {
+		return nil, fmt.Errorf("reading the release: %w", err)
+	}
+	c.skipped = bounded.skipped
+	if len(c.skipped) > 0 {
+		logrus.Warnf(
+			"release %s@%s: %d files were not read, over the limits of the collector: %s",
+			c.Options.RepoURL, c.Options.Tag, len(c.skipped), strings.Join(c.skipped, ", "),
+		)
+	}
 
 	fscollector, err := filesystem.New(
-		filesystem.WithFS(fs),
+		filesystem.WithFS(bounded),
 		filesystem.WithKey(c.Keys...),
 		filesystem.WithVerifier(c.Verifier),
 		filesystem.WithExtensions(attestationExtensions(c.Options.Extensions)),
@@ -89,6 +120,38 @@ type Collector struct {
 	// to the public GitHub endpoints and are overridable in tests.
 	apiBaseURL     string
 	uploadsBaseURL string
+
+	// release is the release's file system, which holds what was
+	// downloaded of it; skipped names what was not.
+	release *ghrfs.ReleaseFileSystem
+	skipped []string
+}
+
+// Skipped names the release's attestations, and the files published beside
+// them, that were not read because they are over the collector's limits
+// (MaxAssetSize, MaxTotalSize, MaxAssets) or could not be downloaded. A
+// fetch returns what the others hold; this says it is not everything.
+func (c *Collector) Skipped() []string {
+	return slices.Clone(c.skipped)
+}
+
+// Close removes what the collector downloaded of the release. Calling it
+// is not required: a collector that is dropped has it removed when it is
+// collected. Close removes it now, and the collector reads nothing after.
+func (c *Collector) Close() error {
+	if c.release == nil {
+		return nil
+	}
+	return c.release.Close()
+}
+
+// token is the token the collector calls GitHub with: the one it was
+// given or, unless it was told not to look, the environment's.
+func (c *Collector) token() string {
+	if c.Options.Token != "" || c.Options.NoEnvironmentToken {
+		return c.Options.Token
+	}
+	return creds.Token("", creds.GitHubEnvVars...)
 }
 
 // SetKeys sets the verification keys on the release collector and propagates

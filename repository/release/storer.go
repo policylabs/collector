@@ -19,7 +19,6 @@ import (
 	"github.com/cenkalti/backoff/v5"
 	"github.com/policylabs/attestation"
 
-	"github.com/policylabs/collector/internal/creds"
 	"github.com/policylabs/collector/repository"
 )
 
@@ -53,7 +52,7 @@ func (c *Collector) Store(ctx context.Context, _ attestation.StoreOptions, envel
 		return err
 	}
 
-	token := creds.Token(c.Options.Token, creds.GitHubEnvVars...)
+	token := c.token()
 	if token == "" {
 		return errors.New(
 			"a token is required to upload attestations to a release; set it with " +

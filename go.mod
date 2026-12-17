@@ -3,7 +3,7 @@ module github.com/policylabs/collector
 go 1.26.0
 
 require (
-	github.com/carabiner-dev/ghrfs v0.3.8
+	github.com/carabiner-dev/ghrfs v0.3.9
 	github.com/carabiner-dev/github v0.2.4
 	github.com/carabiner-dev/hasher v0.3.0
 	github.com/carabiner-dev/jsonl v0.2.2
