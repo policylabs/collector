@@ -10,16 +10,37 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	stashclient "github.com/carabiner-dev/stash/pkg/client"
 	stashconfig "github.com/carabiner-dev/stash/pkg/client/config"
+	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/policylabs/collector/envelope"
 )
 
 // TypeMoniker is the string identifying the stash repository type.
 const TypeMoniker = "stash"
+
+// Annotations the collector records in the origin of an attestation that
+// stash knows the provenance of: one its uploader did not make but found
+// somewhere else, and said where (the store's metadata, which is beside
+// the attestation and under no signature: it is the uploader's word).
+//
+// The place itself becomes the origin's URI, so that whoever reads the
+// origin of the evidence sees where it was first, not the store it was
+// copied to.
+const (
+	// AnnotationOriginType holds the kind of place the attestation was
+	// found at, in the uploader's words: "release", "note", "oci".
+	AnnotationOriginType = "github.com/carabiner-dev/stash/origin-type"
+
+	// AnnotationOriginRetrievedAt holds when the attestation was read
+	// from there, in RFC 3339.
+	AnnotationOriginRetrievedAt = "github.com/carabiner-dev/stash/origin-retrieved-at"
+)
 
 // Ensure the collector implements the fetcher interfaces.
 var (
@@ -237,8 +258,9 @@ const listPageSize = 1000
 func (c *Collector) query(ctx context.Context, opts attestation.FetchOptions, filters []*stashclient.Filters) ([]attestation.Envelope, error) {
 	seen := map[string]bool{}
 	ids := []string{}
+	origins := map[string]*stashclient.Origin{}
 	for _, filter := range filters {
-		if err := c.list(ctx, opts.Limit, filter, seen, &ids); err != nil {
+		if err := c.list(ctx, opts.Limit, filter, seen, &ids, origins); err != nil {
 			return nil, err
 		}
 	}
@@ -256,6 +278,7 @@ func (c *Collector) query(ctx context.Context, opts attestation.FetchOptions, fi
 		if opts.KeepContent {
 			envelope.KeepContent(envs, raw)
 		}
+		setOrigin(envs, origins[id])
 		envelopes = append(envelopes, envs...)
 	}
 	if opts.Limit > 0 && len(envelopes) > opts.Limit {
@@ -267,7 +290,10 @@ func (c *Collector) query(ctx context.Context, opts attestation.FetchOptions, fi
 // list reads one filter's listing page by page, adding the ids not seen
 // before to ids. With a limit it stops once ids holds that many; without
 // one it reads until stash says there is no more.
-func (c *Collector) list(ctx context.Context, limit int, filter *stashclient.Filters, seen map[string]bool, ids *[]string) error {
+//
+// What stash says of where an attestation was found comes with the listing
+// and is kept in origins, by id.
+func (c *Collector) list(ctx context.Context, limit int, filter *stashclient.Filters, seen map[string]bool, ids *[]string, origins map[string]*stashclient.Origin) error {
 	cursor := &stashclient.Cursor{Limit: listPageSize}
 	if limit > 0 && limit < listPageSize {
 		cursor.Limit = limit
@@ -286,11 +312,59 @@ func (c *Collector) list(ctx context.Context, limit int, filter *stashclient.Fil
 			}
 			seen[att.ID] = true
 			*ids = append(*ids, att.ID)
+			if att.Metadata != nil && att.Metadata.Origin != nil {
+				origins[att.ID] = att.Metadata.Origin
+			}
 		}
 		// A cursor that does not move would be read forever.
 		if result.NextCursor == "" || result.NextCursor == cursor.Token {
 			return nil
 		}
 		cursor = &stashclient.Cursor{Limit: cursor.Limit, Token: result.NextCursor}
+	}
+}
+
+// setOrigin records where stash says an attestation was found in the
+// origin of its envelopes: the place as the origin's URI (and its name,
+// when the parser gave none), the kind of place and the time as
+// annotations. The digest, and the content when kept, stay what the parser
+// read: they are of the bytes, which are the same wherever they were.
+//
+// An attestation stash knows no origin of is left as the parser read it.
+func setOrigin(envs []attestation.Envelope, origin *stashclient.Origin) {
+	if origin == nil || (origin.URI == "" && origin.Type == "" && origin.RetrievedAt == nil) {
+		return
+	}
+	for _, env := range envs {
+		if env == nil || env.GetPredicate() == nil {
+			continue
+		}
+		rd, ok := env.GetPredicate().GetOrigin().(*intoto.ResourceDescriptor)
+		if !ok || rd == nil {
+			continue
+		}
+		if origin.URI != "" {
+			rd.Uri = origin.URI
+			if rd.GetName() == "" {
+				rd.Name = origin.URI
+			}
+		}
+		if origin.Type == "" && origin.RetrievedAt == nil {
+			continue
+		}
+		if rd.GetAnnotations() == nil {
+			rd.Annotations = &structpb.Struct{}
+		}
+		if rd.GetAnnotations().GetFields() == nil {
+			rd.Annotations.Fields = map[string]*structpb.Value{}
+		}
+		if origin.Type != "" {
+			rd.Annotations.Fields[AnnotationOriginType] = structpb.NewStringValue(origin.Type)
+		}
+		if origin.RetrievedAt != nil {
+			rd.Annotations.Fields[AnnotationOriginRetrievedAt] = structpb.NewStringValue(
+				origin.RetrievedAt.UTC().Format(time.RFC3339),
+			)
+		}
 	}
 }

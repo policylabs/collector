@@ -5,13 +5,17 @@ package stash
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strconv"
 	"testing"
+	"time"
 
 	stashclient "github.com/carabiner-dev/stash/pkg/client"
 	ita "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -30,6 +34,8 @@ type fakeStash struct {
 	listed []*stashclient.Filters
 	index  map[string][]string
 	raw    map[string][]byte
+	// metadata is what the store keeps beside an attestation, by id.
+	metadata map[string]*stashclient.Metadata
 
 	// pages, for a filter key, serves its listing in these pages instead
 	// of all at once: the cursor is the index of the next page. A page may
@@ -62,7 +68,7 @@ func (f *fakeStash) ListAttestations(_ context.Context, _, _ string, filters *st
 			}
 		}
 		for _, id := range pages[n] {
-			list.Attestations = append(list.Attestations, &stashclient.Attestation{ID: id})
+			list.Attestations = append(list.Attestations, &stashclient.Attestation{ID: id, Metadata: f.metadata[id]})
 		}
 		if n+1 < len(pages) {
 			list.NextCursor = strconv.Itoa(n + 1)
@@ -70,7 +76,7 @@ func (f *fakeStash) ListAttestations(_ context.Context, _, _ string, filters *st
 		return list, nil
 	}
 	for _, id := range f.index[filterKey(filters)] {
-		list.Attestations = append(list.Attestations, &stashclient.Attestation{ID: id})
+		list.Attestations = append(list.Attestations, &stashclient.Attestation{ID: id, Metadata: f.metadata[id]})
 	}
 	return list, nil
 }
@@ -280,5 +286,69 @@ func TestFetchStopsOnACursorThatDoesNotMove(t *testing.T) {
 	}
 	if looping.calls != 2 {
 		t.Errorf("listed %d times, want 2", looping.calls)
+	}
+}
+
+// What stash says of where an attestation was found reaches the origin of
+// its envelope: the place as its URI, the kind of place and the time as
+// annotations. The digest stays that of the bytes, and an attestation
+// stash knows no origin of is left as the parser read it.
+func TestFetchSetsTheOriginStashKnows(t *testing.T) {
+	t.Parallel()
+	const place = "https://github.com/example/repo/releases/download/v1.0.0/sbom.intoto.json"
+	when := time.Date(2026, 12, 17, 10, 30, 0, 0, time.FixedZone("", -6*3600))
+
+	fake := &fakeStash{
+		index: map[string][]string{"all": {"mirrored", "made", "half", "empty"}},
+		raw: map[string][]byte{
+			"mirrored": bareStatement("https://example.com/a"),
+			"made":     bareStatement("https://example.com/b"),
+			"half":     bareStatement("https://example.com/c"),
+			"empty":    bareStatement("https://example.com/d"),
+		},
+		metadata: map[string]*stashclient.Metadata{
+			"mirrored": {Origin: &stashclient.Origin{Type: "release", URI: place, RetrievedAt: &when}},
+			// Annotations of the uploader's, and no origin.
+			"made":  {Annotations: map[string]string{"event": "push"}},
+			"half":  {Origin: &stashclient.Origin{Type: "note"}},
+			"empty": {Origin: &stashclient.Origin{}},
+		},
+	}
+	c, err := New(WithOrg(testOrg), WithClient(fake))
+	require.NoError(t, err)
+
+	origin := func(t *testing.T, env attestation.Envelope) *ita.ResourceDescriptor {
+		t.Helper()
+		rd, ok := env.GetPredicate().GetOrigin().(*ita.ResourceDescriptor)
+		require.True(t, ok)
+		return rd
+	}
+
+	for _, keep := range []bool{false, true} {
+		envs, err := c.Fetch(t.Context(), attestation.FetchOptions{KeepContent: keep})
+		require.NoError(t, err)
+		require.Len(t, envs, 4)
+
+		mirrored := origin(t, envs[0])
+		require.Equal(t, place, mirrored.GetUri())
+		require.Equal(t, place, mirrored.GetName())
+		fields := mirrored.GetAnnotations().GetFields()
+		require.Equal(t, "release", fields[AnnotationOriginType].GetStringValue())
+		require.Equal(t, "2026-12-17T16:30:00Z", fields[AnnotationOriginRetrievedAt].GetStringValue())
+		sum := sha256.Sum256(fake.raw["mirrored"])
+		require.Equal(t, hex.EncodeToString(sum[:]), mirrored.GetDigest()["sha256"])
+		require.Equal(t, keep, len(mirrored.GetContent()) > 0)
+
+		for _, i := range []int{1, 3} {
+			untouched := origin(t, envs[i])
+			require.Empty(t, untouched.GetUri())
+			require.Empty(t, untouched.GetName())
+			require.Nil(t, untouched.GetAnnotations())
+		}
+
+		half := origin(t, envs[2])
+		require.Empty(t, half.GetUri())
+		require.Equal(t, "note", half.GetAnnotations().GetFields()[AnnotationOriginType].GetStringValue())
+		require.NotContains(t, half.GetAnnotations().GetFields(), AnnotationOriginRetrievedAt)
 	}
 }
