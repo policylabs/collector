@@ -172,9 +172,7 @@ func (agent *Agent) Fetch(ctx context.Context, optFn ...FetchOptionsFunc) ([]att
 		ret = opts.Query.Run(ret)
 	}
 
-	if opts.Limit != 0 {
-		ret = ret[0:opts.Limit]
-	}
+	ret = limit(ret, opts.Limit)
 
 	return ret, errors.Join(t.Errs()...)
 }
@@ -295,10 +293,7 @@ func (agent *Agent) FetchAttestationsBySubject(ctx context.Context, subjects []a
 		ret = opts.Query.Run(ret)
 	}
 
-	// Limit the returned attestations. Mmmh....
-	if opts.Limit != 0 {
-		ret = ret[0:opts.Limit]
-	}
+	ret = limit(ret, opts.Limit)
 
 	return ret, nil
 }
@@ -389,10 +384,7 @@ func (agent *Agent) FetchAttestationsByPredicateType(ctx context.Context, pt []a
 		ret = opts.Query.Run(ret)
 	}
 
-	// Limit the returnes attestations. Mmmh....
-	if opts.Limit != 0 {
-		ret = ret[0:opts.Limit]
-	}
+	ret = limit(ret, opts.Limit)
 
 	return ret, nil
 }
@@ -432,4 +424,14 @@ func (agent *Agent) StoreFromFiles(ctx context.Context, paths []string, optFn ..
 		return err
 	}
 	return agent.Store(ctx, envs, optFn...)
+}
+
+// limit cuts a list of attestations to the most a fetch asked for. A limit
+// of zero, or less, is no limit, and one larger than the list leaves the
+// list as it is: the limit is the most to return, not how many there are.
+func limit(envs []attestation.Envelope, n int) []attestation.Envelope {
+	if n <= 0 || n >= len(envs) {
+		return envs
+	}
+	return envs[:n]
 }
