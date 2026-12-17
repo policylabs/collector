@@ -56,9 +56,9 @@ func TestExtractCommitBundle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := Collector{
-				Options: Options{Locator: tc.locator},
+				Options: Options{Locator: tc.locator, MaxFetchSize: DefaultMaxFetchSize},
 			}
-			reader, err := c.extractCommitBundle(t.Context())
+			reader, err := c.extractCommitBundle(t.Context(), 7<<20)
 			if tc.mustErr {
 				require.Error(t, err)
 				return

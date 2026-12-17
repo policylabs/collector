@@ -64,9 +64,34 @@ type Options struct {
 
 	// DynamicRepoURL holds the repostory URL for the dynamic notes collector
 	DynamicRepoURL string
+
+	// MaxFetchSize is the most, in bytes of git objects, that is fetched
+	// to read a commit's notes. Reading the notes of one commit fetches
+	// the notes of all of them, held in memory, and how many there are is
+	// up to whoever owns the repository. Past the limit the fetch fails
+	// with vcslocator.ErrTooLarge. Zero is no limit.
+	MaxFetchSize int64
+
+	// NoSystemCredentials keeps the machine's credentials out: the
+	// repository is reached with the HTTP credentials given (WithHttpAuth)
+	// or with none, and a locator over ssh, which authenticates with the
+	// agent or the keys of whoever runs the program, is refused. For a
+	// program that reads repositories for others.
+	NoSystemCredentials bool
 }
 
-var defaultOptions Options
+// DefaultMaxFetchSize is the most that is fetched to read a commit's notes
+// unless told otherwise: 256 MiB of git objects.
+const DefaultMaxFetchSize int64 = 256 << 20
+
+var defaultOptions = Options{
+	MaxFetchSize: DefaultMaxFetchSize,
+}
+
+// ErrNoteTooLarge is the failure to read a commit's notes that are larger
+// than the fetch reads (FetchOptions.MaxReadSize). They are not read in
+// part: what was cut off would be attestations silently missing.
+var ErrNoteTooLarge = errors.New("the commit's notes are larger than the most that is read")
 
 type optFn = func(*Options)
 
@@ -99,20 +124,48 @@ func WithHttpAuth(username, password string) optFn {
 	}
 }
 
+// WithMaxFetchSize sets the most, in bytes of git objects, that is fetched
+// to read a commit's notes. Zero is no limit.
+func WithMaxFetchSize(size int64) optFn {
+	return func(opts *Options) {
+		opts.MaxFetchSize = size
+	}
+}
+
+// WithSystemCredentials says whether the repository may be reached with
+// the machine's credentials: the ssh agent and the keys of whoever runs
+// the program. It may unless told not to.
+func WithSystemCredentials(use bool) optFn {
+	return func(opts *Options) {
+		opts.NoSystemCredentials = !use
+	}
+}
+
 func (o *Options) Validate() error {
+	if o.MaxFetchSize < 0 {
+		return errors.New("the maximum fetch size is negative")
+	}
 	return nil
+}
+
+// forCommit returns a collector of a commit's notes with the options of
+// the dynamic collector it is built for.
+func (o *Options) forCommit(commit string) *Collector {
+	opts := *o
+	opts.Locator = fmt.Sprintf("%s@%s", o.DynamicRepoURL, commit)
+	return &Collector{Options: opts}
 }
 
 // Fetch queries the repository and retrieves any attestations matching the query
 func (c *Collector) Fetch(ctx context.Context, opts attestation.FetchOptions) ([]attestation.Envelope, error) {
 	ret := []attestation.Envelope{}
 
-	reader, err := c.extractCommitBundle(ctx)
+	reader, err := c.extractCommitBundle(ctx, readlimit.Resolve(opts.MaxReadSize))
 	if err != nil {
 		return nil, err
 	}
 
-	for i, r := range jsonl.IterateBundle(readlimit.Reader(reader, opts.MaxReadSize)) {
+	for i, r := range jsonl.IterateBundle(reader) {
 		if r == nil {
 			continue
 		}
@@ -161,7 +214,10 @@ func (c *Collector) Fetch(ctx context.Context, opts attestation.FetchOptions) ([
 // extractCommitBundle reads the jsonl attestations bundle from the commit
 // notes data. Returns an error if cloning fails but nil if there is no
 // bundle data in the commit.
-func (c *Collector) extractCommitBundle(ctx context.Context) (io.Reader, error) {
+//
+// The notes are read whole or not at all: larger than maxSize they fail
+// with ErrNoteTooLarge.
+func (c *Collector) extractCommitBundle(ctx context.Context, maxSize int64) (io.Reader, error) {
 	if c.Options.Locator == "" {
 		return nil, errors.New("unable to read note, no VCS locator set")
 	}
@@ -173,6 +229,12 @@ func (c *Collector) extractCommitBundle(ctx context.Context) (io.Reader, error) 
 
 	if components.Commit == "" {
 		return nil, fmt.Errorf("VCS locator must specify a commit sha")
+	}
+
+	// Over ssh a repository is reached with the agent or the keys of
+	// whoever runs the program, and with nothing else.
+	if c.Options.NoSystemCredentials && components.Transport == vcslocator.TransportSSH {
+		return nil, fmt.Errorf("reading %q: %w", c.Options.Locator, vcslocator.ErrSystemCredentialsOff)
 	}
 
 	path := components.Commit[0:2] + "/" + components.Commit[2:]
@@ -191,15 +253,17 @@ func (c *Collector) extractCommitBundle(ctx context.Context) (io.Reader, error) 
 		uriFile = "file://" + components.RepoPath + "@refs/notes/commits#" + components.Commit
 	}
 
-	var bufferShard bytes.Buffer
-	var bufferFile bytes.Buffer
+	bufferShard := &cappedBuffer{max: maxSize}
+	bufferFile := &cappedBuffer{max: maxSize}
 
 	// OK, now copy the note data using the standard vcslocator functions.
 	// We copy them as a group as the vcs locator module optimizes the cloning
 	// ops. Note that this will always err, so we don't check the error immediately.
 	err = vcslocator.CopyFileGroup(
-		[]string{uriShard, uriFile}, []io.Writer{&bufferShard, &bufferFile},
+		[]string{uriShard, uriFile}, []io.Writer{bufferShard, bufferFile},
 		vcslocator.WithHttpAuth(c.Options.HttpUsername, c.Options.HttpPassword),
+		vcslocator.WithSystemCredentials(!c.Options.NoSystemCredentials),
+		vcslocator.WithMaxSize(c.Options.MaxFetchSize),
 		vcslocator.WithContext(ctx),
 	)
 
@@ -207,16 +271,37 @@ func (c *Collector) extractCommitBundle(ctx context.Context) (io.Reader, error) 
 	// locators will contain the data and the other will err when opening the
 	// non-existent file.
 	switch {
-	case bufferShard.Len() > 0:
-		return &bufferShard, nil
-	case bufferFile.Len() > 0:
-		return &bufferFile, nil
+	case bufferShard.over || bufferFile.over:
+		return nil, fmt.Errorf("reading the notes of %s: %w (%d bytes)", components.Commit, ErrNoteTooLarge, maxSize)
+	case bufferShard.buf.Len() > 0:
+		return &bufferShard.buf, nil
+	case bufferFile.buf.Len() > 0:
+		return &bufferFile.buf, nil
 	case err == nil || noteMissing(err):
 		// No note data for the commit is not an error
 		return &bytes.Buffer{}, nil
 	default:
 		return nil, err
 	}
+}
+
+// cappedBuffer is a buffer that holds no more than max bytes: a write that
+// would pass it fails, and the buffer says it was asked for more.
+//
+// The buffer is a field and not embedded: embedded, its ReadFrom would be
+// the cappedBuffer's, and io.Copy would use it and never call Write.
+type cappedBuffer struct {
+	buf  bytes.Buffer
+	max  int64
+	over bool
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	if int64(b.buf.Len())+int64(len(p)) > b.max {
+		b.over = true
+		return 0, ErrNoteTooLarge
+	}
+	return b.buf.Write(p)
 }
 
 // noteMissing returns true when the error returned reading the note locators
