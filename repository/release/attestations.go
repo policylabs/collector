@@ -14,13 +14,14 @@ import (
 	"github.com/cenkalti/backoff/v5"
 	"github.com/policylabs/attestation"
 
+	"github.com/policylabs/collector/envelope"
 	"github.com/policylabs/collector/envelope/bundle"
 )
 
 // attestationsResponse mirrors the payload of the GitHub attestations API.
 type attestationsResponse struct {
 	Attestations []struct {
-		Bundle *bundle.Envelope `json:"bundle"`
+		Bundle json.RawMessage `json:"bundle"`
 	} `json:"attestations"`
 }
 
@@ -83,10 +84,20 @@ func (c *Collector) fetchReleaseAttestations(ctx context.Context, opts attestati
 	}
 	envs := make([]attestation.Envelope, 0, len(res.Attestations))
 	for _, a := range res.Attestations {
-		if a.Bundle == nil {
+		if len(a.Bundle) == 0 || string(a.Bundle) == "null" {
 			continue
 		}
-		envs = append(envs, a.Bundle)
+		// Parsed like any other bundle, so the envelope has an origin: the
+		// digest of the bytes GitHub served, and the bytes when asked to
+		// keep them.
+		parsed, err := (&bundle.Parser{}).Parse(a.Bundle)
+		if err != nil {
+			return nil, fmt.Errorf("parsing release attestation: %w", err)
+		}
+		if opts.KeepContent {
+			envelope.KeepContent(parsed, a.Bundle)
+		}
+		envs = append(envs, parsed...)
 	}
 	return envs, nil
 }

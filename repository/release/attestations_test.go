@@ -5,6 +5,8 @@ package release
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -17,6 +19,8 @@ import (
 	ita "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
 	"github.com/stretchr/testify/require"
+
+	"github.com/policylabs/collector/envelope/bundle"
 )
 
 const (
@@ -90,6 +94,37 @@ func TestFetchReleaseAttestations(t *testing.T) {
 		require.Equal(t, releasePredicate, st.GetPredicateType())
 		require.Len(t, st.GetSubjects(), 1)
 		require.Equal(t, testTagSHA, st.GetSubjects()[0].GetDigest()["sha1"])
+	})
+
+	// The release attestation carries what an asset's does: an origin with
+	// the digest of the bytes GitHub served and, when asked for, the bytes,
+	// which parse back into the same attestation.
+	t.Run("keeps-its-content", func(t *testing.T) {
+		t.Parallel()
+		c := releaseServer(t, true, serveFixture(t))
+
+		atts, err := c.Fetch(t.Context(), attestation.FetchOptions{})
+		require.NoError(t, err)
+		require.Len(t, atts, 1)
+		origin, ok := atts[0].GetPredicate().GetOrigin().(*ita.ResourceDescriptor)
+		require.True(t, ok)
+		require.NotNil(t, origin)
+		require.NotEmpty(t, origin.GetDigest()["sha256"])
+		require.Empty(t, origin.GetContent(), "content is kept only when asked for")
+
+		kept, err := c.Fetch(t.Context(), attestation.FetchOptions{KeepContent: true})
+		require.NoError(t, err)
+		require.Len(t, kept, 1)
+		origin, ok = kept[0].GetPredicate().GetOrigin().(*ita.ResourceDescriptor)
+		require.True(t, ok)
+		require.NotEmpty(t, origin.GetContent())
+		sum := sha256.Sum256(origin.GetContent())
+		require.Equal(t, hex.EncodeToString(sum[:]), origin.GetDigest()["sha256"])
+
+		again, err := (&bundle.Parser{}).Parse(origin.GetContent())
+		require.NoError(t, err)
+		require.Len(t, again, 1)
+		require.Equal(t, releasePredicate, again[0].GetStatement().GetPredicateType())
 	})
 
 	t.Run("mutable-release-skips-lookup", func(t *testing.T) {
