@@ -15,7 +15,6 @@ import (
 	"github.com/policylabs/attestation"
 
 	"github.com/policylabs/collector/envelope/bundle"
-	"github.com/policylabs/collector/internal/creds"
 )
 
 // attestationsResponse mirrors the payload of the GitHub attestations API.
@@ -36,7 +35,7 @@ func (c *Collector) fetchReleaseAttestations(ctx context.Context, opts attestati
 	if err != nil {
 		return nil, err
 	}
-	token := creds.Token(c.Options.Token, creds.GitHubEnvVars...)
+	token := c.token()
 
 	rel, err := c.fetchRelease(ctx, token, owner, repo)
 	if err != nil {
