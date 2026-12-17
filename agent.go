@@ -56,6 +56,12 @@ type Agent struct {
 	Options      Options
 	Cache        Cache
 	Repositories []attestation.Repository
+
+	// fetchMu makes one fetch by subject at a time fill the agent's
+	// cache: a second one for the same subjects waits and reads what the
+	// first found, and does not ask the repositories again. It is the
+	// agent's own: what another agent fetches is not waited for.
+	fetchMu sync.Mutex
 }
 
 // distributeKeysTo sends the agent's verification keys to the given
@@ -177,10 +183,6 @@ func (agent *Agent) Fetch(ctx context.Context, optFn ...FetchOptionsFunc) ([]att
 	return ret, errors.Join(t.Errs()...)
 }
 
-// fetchMutex protects the entire fetch operation to prevent concurrent fetches
-// from seeing partial cache results
-var fetchMutex sync.Mutex
-
 // FetchAttestationsBySubject requests all attestations about a list of subjects
 // from the configured repositories. It is understood that the repos will return
 // all attestations available about the specified subjects.
@@ -219,8 +221,12 @@ func (agent *Agent) FetchAttestationsBySubject(ctx context.Context, subjects []a
 
 	// If the cache returned data, skip fetching
 	if len(ret) == 0 {
-		fetchMutex.Lock()
-		defer fetchMutex.Unlock()
+		// The lock is there for the cache: with none there is nothing a
+		// second fetch could reuse, and no reason for it to wait.
+		if agent.Options.UseCache && agent.Cache != nil {
+			agent.fetchMu.Lock()
+			defer agent.fetchMu.Unlock()
+		}
 
 		// Re-check cache after acquiring the lock — another goroutine may
 		// have populated it while we were waiting.
