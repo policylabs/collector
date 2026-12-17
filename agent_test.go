@@ -6,7 +6,10 @@ package collector
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
@@ -484,4 +487,129 @@ func TestFetchLimitLargerThanResults(t *testing.T) {
 			require.Len(t, got, tc.want, "FetchAttestationsByPredicateType")
 		})
 	}
+}
+
+// TestAgentsDoNotWaitForEachOther proves a fetch by subject waits only for
+// its own agent: while one agent's repository is still answering, another
+// agent fetches and returns. The lock was the package's, so in a program
+// holding many agents every fetch waited for all the others.
+func TestAgentsDoNotWaitForEachOther(t *testing.T) {
+	t.Parallel()
+	subjects := []attestation.Subject{
+		&intoto.ResourceDescriptor{Name: "x", Digest: map[string]string{"sha256": "abc"}},
+	}
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	slow, err := New(WithRepository(&fakeFetcher{
+		fetchBySubjectFunc: func(context.Context, attestation.FetchOptions, []attestation.Subject) ([]attestation.Envelope, error) {
+			close(started)
+			<-release
+			return []attestation.Envelope{&bare.Envelope{}}, nil
+		},
+	}))
+	require.NoError(t, err)
+	fast, err := New(WithRepository(&fakeFetcher{
+		fetchBySubjectFunc: func(context.Context, attestation.FetchOptions, []attestation.Subject) ([]attestation.Envelope, error) {
+			return []attestation.Envelope{&bare.Envelope{}}, nil
+		},
+	}))
+	require.NoError(t, err)
+
+	slowDone := make(chan error, 1)
+	go func() {
+		_, err := slow.FetchAttestationsBySubject(t.Context(), subjects)
+		slowDone <- err
+	}()
+	<-started
+
+	fastDone := make(chan error, 1)
+	go func() {
+		_, err := fast.FetchAttestationsBySubject(t.Context(), subjects)
+		fastDone <- err
+	}()
+	select {
+	case err := <-fastDone:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("an agent waited for another agent's fetch")
+	}
+
+	close(release)
+	require.NoError(t, <-slowDone)
+}
+
+// TestAgentFetchesSubjectsOnce proves what the lock is for: fetches for
+// the same subjects arriving together ask the repositories once, the rest
+// reading what the first one cached. Without a cache none waits.
+func TestAgentFetchesSubjectsOnce(t *testing.T) {
+	t.Parallel()
+	subjects := []attestation.Subject{
+		&intoto.ResourceDescriptor{Name: "x", Digest: map[string]string{"sha256": "abc"}},
+	}
+	const callers = 8
+
+	fetchAll := func(t *testing.T, a *Agent) {
+		t.Helper()
+		var wg sync.WaitGroup
+		errs := make([]error, callers)
+		found := make([]int, callers)
+		for i := range callers {
+			wg.Go(func() {
+				atts, err := a.FetchAttestationsBySubject(t.Context(), subjects)
+				errs[i], found[i] = err, len(atts)
+			})
+		}
+		wg.Wait()
+		for i := range callers {
+			require.NoError(t, errs[i])
+			require.Equal(t, 1, found[i])
+		}
+	}
+
+	t.Run("with a cache", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		a, err := New(WithRepository(&fakeFetcher{
+			fetchBySubjectFunc: func(context.Context, attestation.FetchOptions, []attestation.Subject) ([]attestation.Envelope, error) {
+				calls.Add(1)
+				time.Sleep(20 * time.Millisecond)
+				return []attestation.Envelope{&bare.Envelope{}}, nil
+			},
+		}))
+		require.NoError(t, err)
+		fetchAll(t, a)
+		require.Equal(t, int32(1), calls.Load())
+	})
+
+	t.Run("without a cache", func(t *testing.T) {
+		t.Parallel()
+		// Every caller is inside the repository at once: none waited.
+		// A caller that is kept out gives up, so a lock put back fails
+		// the test and does not hang it.
+		var inside atomic.Int32
+		all := make(chan struct{})
+		var together atomic.Bool
+		a, err := New(WithRepository(&fakeFetcher{
+			fetchBySubjectFunc: func(context.Context, attestation.FetchOptions, []attestation.Subject) ([]attestation.Envelope, error) {
+				if inside.Add(1) == callers {
+					together.Store(true)
+					close(all)
+				}
+				select {
+				case <-all:
+				case <-time.After(time.Second):
+					// Gave up alone: it no longer counts as inside.
+					inside.Add(-1)
+				}
+				return []attestation.Envelope{&bare.Envelope{}}, nil
+			},
+		}))
+		require.NoError(t, err)
+		a.Options.UseCache = false
+		a.Options.ParallelFetches = callers
+		fetchAll(t, a)
+		require.True(t, together.Load(), "the fetches waited for each other")
+	})
 }
