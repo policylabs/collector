@@ -89,15 +89,7 @@ func (c *Dynamic) FetchBySubject(ctx context.Context, opts attestation.FetchOpti
 	}
 
 	for commit := range commits {
-		notesCollector, err := New(
-			WithLocator(fmt.Sprintf("%s@%s", c.Options.DynamicRepoURL, commit)),
-			WithHttpAuth(c.Options.HttpUsername, c.Options.HttpPassword),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("building collector for commit %s: %w", commit, err)
-		}
-
-		cAtts, err := notesCollector.Fetch(ctx, opts)
+		cAtts, err := c.Options.forCommit(commit).Fetch(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -138,6 +130,7 @@ func (c *Dynamic) Store(ctx context.Context, opts attestation.StoreOptions, enve
 		notesCollector, err := New(
 			WithLocator(fmt.Sprintf("%s@%s", c.Options.DynamicRepoURL, commit)),
 			WithHttpAuth(c.Options.HttpUsername, c.Options.HttpPassword),
+			WithSystemCredentials(!c.Options.NoSystemCredentials),
 			WithPush(*c.Options.Push),
 		)
 		if err != nil {

@@ -194,7 +194,9 @@ func (c *Collector) writeNote(
 // local ref is removed, so the next write starts them.
 func (c *Collector) resetNotesToRemote(ctx context.Context, repo *git.Repository) error {
 	auth, err := vcslocator.GetAuthMethod(
-		c.Options.Locator, vcslocator.WithHttpAuth(c.Options.HttpUsername, c.Options.HttpPassword),
+		c.Options.Locator,
+		vcslocator.WithHttpAuth(c.Options.HttpUsername, c.Options.HttpPassword),
+		vcslocator.WithSystemCredentials(!c.Options.NoSystemCredentials),
 	)
 	if err != nil {
 		return fmt.Errorf("getting auth method: %w", err)
@@ -241,7 +243,9 @@ func (c *Collector) openOrCloneRepoForNotes(ctx context.Context, components *vcs
 	// Get authentication method for remote repos. Pass the configured HTTP
 	// credentials so cloning works for private repositories, matching pushNotes.
 	auth, err := vcslocator.GetAuthMethod(
-		c.Options.Locator, vcslocator.WithHttpAuth(c.Options.HttpUsername, c.Options.HttpPassword),
+		c.Options.Locator,
+		vcslocator.WithHttpAuth(c.Options.HttpUsername, c.Options.HttpPassword),
+		vcslocator.WithSystemCredentials(!c.Options.NoSystemCredentials),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("getting auth method: %w", err)
@@ -579,7 +583,9 @@ func writeTree(repo *git.Repository, entries []object.TreeEntry) (plumbing.Hash,
 func (c *Collector) pushNotes(ctx context.Context, repo *git.Repository) error {
 	// Get authentication method
 	auth, err := vcslocator.GetAuthMethod(
-		c.Options.Locator, vcslocator.WithHttpAuth(c.Options.HttpUsername, c.Options.HttpPassword),
+		c.Options.Locator,
+		vcslocator.WithHttpAuth(c.Options.HttpUsername, c.Options.HttpPassword),
+		vcslocator.WithSystemCredentials(!c.Options.NoSystemCredentials),
 	)
 	if err != nil {
 		return fmt.Errorf("getting auth method: %w", err)
