@@ -429,3 +429,59 @@ func TestStoreStopsOnCancelledContext(t *testing.T) {
 	require.Equal(t, 0, first.calls)
 	require.Equal(t, 0, second.calls)
 }
+
+// TestFetchLimitLargerThanResults proves a limit is the most to return: a
+// fetch that finds fewer attestations than its limit returns them all, at
+// every fetch entry point, and one that finds more returns the limit.
+func TestFetchLimitLargerThanResults(t *testing.T) {
+	t.Parallel()
+
+	found := []attestation.Envelope{&bare.Envelope{}, &bare.Envelope{}}
+	fetcher := &fakeFetcher{
+		fetchFunc: func(context.Context, attestation.FetchOptions) ([]attestation.Envelope, error) {
+			return found, nil
+		},
+		fetchBySubjectFunc: func(context.Context, attestation.FetchOptions, []attestation.Subject) ([]attestation.Envelope, error) {
+			return found, nil
+		},
+		fetchByPredicateTypeFunc: func(context.Context, attestation.FetchOptions, []attestation.PredicateType) ([]attestation.Envelope, error) {
+			return found, nil
+		},
+	}
+	subjects := []attestation.Subject{
+		&intoto.ResourceDescriptor{Name: "x", Digest: map[string]string{"sha256": "abc"}},
+	}
+	types := []attestation.PredicateType{"https://example.com/p"}
+
+	for _, tc := range []struct {
+		name  string
+		limit int
+		want  int
+	}{
+		{"larger than what was found", 10, 2},
+		{"exactly what was found", 2, 2},
+		{"smaller than what was found", 1, 1},
+		{"no limit", 0, 2},
+		{"negative is no limit", -1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// An agent of its own: the cache is the agent's.
+			agent, err := New()
+			require.NoError(t, err)
+			require.NoError(t, agent.AddRepository(fetcher))
+
+			got, err := agent.Fetch(t.Context(), WithLimit(tc.limit))
+			require.NoError(t, err)
+			require.Len(t, got, tc.want, "Fetch")
+
+			got, err = agent.FetchAttestationsBySubject(t.Context(), subjects, WithLimit(tc.limit))
+			require.NoError(t, err)
+			require.Len(t, got, tc.want, "FetchAttestationsBySubject")
+
+			got, err = agent.FetchAttestationsByPredicateType(t.Context(), types, WithLimit(tc.limit))
+			require.NoError(t, err)
+			require.Len(t, got, tc.want, "FetchAttestationsByPredicateType")
+		})
+	}
+}
