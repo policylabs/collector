@@ -106,10 +106,10 @@ github.com/carabiner-dev/command v0.3.5 h1:NyIqdLdvqXsVf635F+PAX3puNjbJvimO69KUZ
 github.com/carabiner-dev/command v0.3.5/go.mod h1:TYbRYWplH9kuo+NPBVSvH51/6tgVSEVquQfYzqm75lE=
 github.com/carabiner-dev/deadrop v0.0.0-20260228173914-d95e9ea2877d h1:Gl8o56PI73PE6YcDzUd49iJJBdp/ye/METanFm8gG64=
 github.com/carabiner-dev/deadrop v0.0.0-20260228173914-d95e9ea2877d/go.mod h1:lwgOJlVMxPu8jptfMKOMTTQntzBTTH38VyuvBeaXUVg=
-github.com/carabiner-dev/ghrfs v0.3.9 h1:icu7DVQHPkAp5bf0Wjsgf1fSecDbxYV061Q8agAJRak=
-github.com/carabiner-dev/ghrfs v0.3.9/go.mod h1:HkDDrOgEQfJt67UWh+/BxOpKJm9WvpTCW1aSaIzuyrk=
-github.com/carabiner-dev/github v0.2.4 h1:rayHDAnUx95vOuCnlgd2jiiX1+19eTaxz3RUWNKL7zA=
-github.com/carabiner-dev/github v0.2.4/go.mod h1:CZvl7MXMKt4OCNBinOzRoE7+g9+RJvALgpYHofdJekA=
+github.com/carabiner-dev/ghrfs v0.3.10 h1:Q95cpIpeXjg0iFKI9PfjAMX8iynoz0XkWAJTgatpiiA=
+github.com/carabiner-dev/ghrfs v0.3.10/go.mod h1:hb0i/f0oSJ+pyAKI+GjI7kVg2YQex879eK3feaWG/7M=
+github.com/carabiner-dev/github v0.2.6 h1:VxRygEMnvWwSi6/kWRnZHgkuvqQdyWl4xXskvCdEpXk=
+github.com/carabiner-dev/github v0.2.6/go.mod h1:YfBd/n6THe7xS3neJ5twQMrfsnUMsqjg3AKcw9JcZbE=
 github.com/carabiner-dev/hasher v0.3.0 h1:tR/8c+Mr0J3Gh6np3KpxtEbcBXFaAxpcgOyG+UgaQWE=
 github.com/carabiner-dev/hasher v0.3.0/go.mod h1:f7N/bcrw6deb8XbA1WG/ghOpHPHXp7ewDt2B61wLUrQ=
 github.com/carabiner-dev/jsonl v0.2.2 h1:6uj/T0tZJYb2pdrS91JXDyMq0zj2QU8f5s/Rxblu0vs=
@@ -629,8 +629,8 @@ golang.org/x/net v0.0.0-20220225172249-27dd8689420f/go.mod h1:CfG3xpIq0wQ8r1q4Su
 golang.org/x/net v0.0.0-20220607020251-c690dde0001d/go.mod h1:XRhObCWvk6IyKnWLug+ECip1KBveYUHfp+8e9klMJ9c=
 golang.org/x/net v0.63.0 h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=
 golang.org/x/net v0.63.0/go.mod h1:15JLg3IX1bLjHK264EZQEbIpTiR/KVLuo9CTRWd0pig=
-golang.org/x/oauth2 v0.37.0 h1:JUlcxA8oAtauLfiH8FX2/FkAWHAdi0QtGCGc+hofE98=
-golang.org/x/oauth2 v0.37.0/go.mod h1:IxwZNxUULJmpBFf9K/9NTMSIfZZuvuTy1gGxhigP/58=
+golang.org/x/oauth2 v0.38.0 h1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=
+golang.org/x/oauth2 v0.38.0/go.mod h1:IxwZNxUULJmpBFf9K/9NTMSIfZZuvuTy1gGxhigP/58=
 golang.org/x/sync v0.0.0-20180314180146-1d60e4601c6f/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
 golang.org/x/sync v0.0.0-20190423024810-112230192c58/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
 golang.org/x/sync v0.0.0-20190911185100-cd5d95a43a6e/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=

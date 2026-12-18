@@ -88,7 +88,7 @@ func NewWithContext(ctx context.Context, funcs ...optFn) (*Collector, error) {
 	c.skipped = bounded.skipped
 	if len(c.skipped) > 0 {
 		logrus.Warnf(
-			"release %s@%s: %d files were not read, over the limits of the collector: %s",
+			"release %s@%s: %d files were not read, over the limits of the collector or not downloaded: %s",
 			c.Options.RepoURL, c.Options.Tag, len(c.skipped), strings.Join(c.skipped, ", "),
 		)
 	}
