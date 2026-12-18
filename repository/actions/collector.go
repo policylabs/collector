@@ -9,6 +9,14 @@
 // contents are parsed by the filesystem collector, so every format and sidecar
 // signature that collector understands is supported. Zip files found inside an
 // artifact are expanded and scanned the same way.
+//
+// A run's artifacts are whatever its workflow uploaded, so one artifact
+// never fails the run: what is over a limit, gone or unreadable is skipped
+// and named by Skipped. A service bounds what it downloads (WithMaxTotalSize,
+// WithMaxArtifacts, WithMaxInflatedSize), reads with the token it was
+// handed alone (WithEnvironmentToken(false)) and leaves retrying to its own
+// queue (WithRetries(0)). GitHub's refusals are an *APIError, so a token
+// that may not read the run is told from a run that is not there.
 package actions
 
 import (
@@ -18,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"slices"
 
 	"github.com/policylabs/attestation"
@@ -59,6 +68,33 @@ type Collector struct {
 	// apiBaseURL is the GitHub REST endpoint derived from Options.Host. It is
 	// overridable in tests.
 	apiBaseURL string
+
+	// skipped names what the last fetch did not read of the run.
+	skipped []string
+}
+
+// Skipped names the run's artifacts that the last fetch did not read,
+// each with why: over the collector's limits (the read size of the fetch,
+// MaxTotalSize, MaxArtifacts, MaxInflatedSize), gone since they were listed, or not an
+// archive that could be read. A fetch returns what the others hold; this
+// says it is not everything.
+func (c *Collector) Skipped() []string {
+	return slices.Clone(c.skipped)
+}
+
+// skip records an artifact the fetch leaves unread.
+func (c *Collector) skip(name, why string) {
+	logrus.Debugf("skipping artifact %q: %s", name, why)
+	c.skipped = append(c.skipped, name+" ("+why+")")
+}
+
+// token is the token the collector reads with: the one it was given, or
+// the environment's unless told not to look there.
+func (c *Collector) token() string {
+	if c.Options.Token != "" || c.Options.NoEnvironmentToken {
+		return c.Options.Token
+	}
+	return creds.Token("", creds.GitHubEnvVars...)
 }
 
 func New(funcs ...optFn) (*Collector, error) {
@@ -92,15 +128,27 @@ func (c *Collector) SetVerifier(v *signer.Verifier) {
 	c.Verifier = v
 }
 
+// ErrNoToken is returned by a fetch that has no token to read with:
+// workflow run artifacts are never read anonymously.
+var ErrNoToken = errors.New(
+	"a token is required to read workflow run artifacts; set it with " +
+		"WithToken or via the GITHUB_TOKEN environment variable",
+)
+
 // Fetch downloads the run's matching artifacts and returns the attestations
 // found in them.
+//
+// One artifact does not fail the run: an artifact over a limit, gone since
+// it was listed (they expire) or that is not an archive that can be read
+// is left out and named by Skipped, and the fetch returns what the others
+// hold. What fails the fetch is what asking again could change, or what
+// the caller has to know: the run cannot be listed, the token is refused,
+// GitHub does not answer.
 func (c *Collector) Fetch(ctx context.Context, opts attestation.FetchOptions) ([]attestation.Envelope, error) {
-	token := creds.Token(c.Options.Token, creds.GitHubEnvVars...)
+	c.skipped = nil
+	token := c.token()
 	if token == "" {
-		return nil, errors.New(
-			"a token is required to read workflow run artifacts; set it with " +
-				"WithToken or via the GITHUB_TOKEN environment variable",
-		)
+		return nil, ErrNoToken
 	}
 
 	artifacts, err := c.listArtifacts(ctx, token)
@@ -110,20 +158,49 @@ func (c *Collector) Fetch(ctx context.Context, opts attestation.FetchOptions) ([
 
 	maxSize := readlimit.Resolve(opts.MaxReadSize)
 	ret := []attestation.Envelope{}
+	var downloaded int64
+	read := 0
 	for _, a := range artifacts {
 		if !c.wanted(a) {
 			continue
 		}
-		if a.SizeInBytes > maxSize {
-			return nil, fmt.Errorf("artifact %q (%d bytes) exceeds max read size (%d bytes)", a.Name, a.SizeInBytes, maxSize)
+		switch {
+		case c.Options.MaxArtifacts > 0 && read >= c.Options.MaxArtifacts:
+			c.skip(a.Name, fmt.Sprintf("over the limit of %d artifacts", c.Options.MaxArtifacts))
+			continue
+		case a.SizeInBytes > maxSize:
+			c.skip(a.Name, fmt.Sprintf("%d bytes, over the read limit of %d", a.SizeInBytes, maxSize))
+			continue
+		case c.Options.MaxTotalSize > 0 && downloaded+a.SizeInBytes > c.Options.MaxTotalSize:
+			c.skip(a.Name, fmt.Sprintf("over the limit of %d bytes for the run", c.Options.MaxTotalSize))
+			continue
 		}
 		data, err := c.downloadArtifact(ctx, token, a.ID, maxSize)
 		if err != nil {
+			// Gone since the listing, or larger than it said: this
+			// artifact's alone. Anything else is the run's.
+			var refusal *APIError
+			switch {
+			case errors.Is(err, errTooLarge):
+				c.skip(a.Name, "larger than it was listed, over the read limit")
+				continue
+			case errors.As(err, &refusal) && (refusal.StatusCode == http.StatusNotFound || refusal.StatusCode == http.StatusGone):
+				c.skip(a.Name, "no longer there")
+				continue
+			}
 			return nil, fmt.Errorf("downloading artifact %q: %w", a.Name, err)
 		}
+		read++
+		downloaded += int64(len(data))
 		envs, err := c.readZip(ctx, remaining(opts, len(ret)), data, maxSize, 1)
 		if err != nil {
-			return nil, fmt.Errorf("reading artifact %q: %w", a.Name, err)
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("reading artifact %q: %w", a.Name, err)
+			}
+			// What is in an artifact is its uploader's: one that
+			// cannot be read says nothing of the others.
+			c.skip(a.Name, "not read: "+err.Error())
+			continue
 		}
 		ret = append(ret, envs...)
 		if limitReached(opts, len(ret)) {
@@ -201,6 +278,18 @@ func (c *Collector) readZip(ctx context.Context, opts attestation.FetchOptions, 
 	if err != nil {
 		return nil, fmt.Errorf("opening zip archive: %w", err)
 	}
+	// An archive says how large each of its files is once inflated, and
+	// inflating holds it to that: one that would inflate past the limit
+	// is not opened.
+	if limit := c.Options.MaxInflatedSize; limit > 0 {
+		var inflated uint64
+		for _, f := range zr.File {
+			inflated += f.UncompressedSize64
+			if inflated > uint64(limit) {
+				return nil, fmt.Errorf("archive inflates past %d bytes: %w", limit, errTooLarge)
+			}
+		}
+	}
 
 	fsc, err := filesystem.New(
 		filesystem.WithFS(zr), filesystem.WithKey(c.Keys...), filesystem.WithVerifier(c.Verifier),
@@ -254,7 +343,7 @@ func readZipEntry(f *zip.File, maxSize int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > maxSize {
-		return nil, fmt.Errorf("%s exceeds max read size (%d bytes)", f.Name, maxSize)
+		return nil, fmt.Errorf("%s %w (%d bytes)", f.Name, errTooLarge, maxSize)
 	}
 	return data, nil
 }

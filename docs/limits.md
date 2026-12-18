@@ -48,7 +48,7 @@ agent, _ := collector.New(
 | **filesystem** | File size checked via `DirEntry.Info()` before reading |
 | **git** | Delegates to **filesystem** (limit enforced there) |
 | **release** | Delegates to **filesystem** for assets; the immutable-release attestation response is read through `io.LimitReader` |
-| **actions** | Artifact archive size checked against the limit before downloading and while reading; files inside delegate to **filesystem** |
+| **actions** | Artifact archive size checked against the limit before downloading and while reading; files inside delegate to **filesystem**. An artifact over the limit is skipped, not failed on: the fetch returns what the others hold and `Skipped()` names what was left, with why. `WithMaxTotalSize`, `WithMaxArtifacts` and `WithMaxInflatedSize` bound what is downloaded of a run and what one archive may inflate to |
 | **ossrebuild** | Delegates to **http** (limit enforced there) |
 
 ## Limit (maximum attestations)
