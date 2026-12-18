@@ -55,7 +55,7 @@ type Options struct {
 	// Token authenticates GitHub API requests. Workflow run artifacts cannot
 	// be downloaded anonymously, so a token is always required. When empty,
 	// the GITHUB_TOKEN / GH_TOKEN environment variables are used as a
-	// fallback.
+	// fallback, unless NoEnvironmentToken is set.
 	Token string
 
 	// Extensions lists the file extensions (without the dot) of the artifacts
@@ -70,6 +70,25 @@ type Options struct {
 	// Retries is the number of additional attempts (with exponential backoff)
 	// made for each GitHub API request.
 	Retries uint
+
+	// NoEnvironmentToken stops a collector given no token from falling
+	// back to the GITHUB_TOKEN / GH_TOKEN environment variables: a
+	// service reads with the token it was handed or not at all.
+	NoEnvironmentToken bool
+
+	// MaxTotalSize is the most, in bytes, that is downloaded of the run's
+	// artifacts. Zero is no limit.
+	MaxTotalSize int64
+
+	// MaxInflatedSize is the most, in bytes, that one artifact's archive
+	// may hold once inflated, the archives inside it apart. An artifact
+	// is a few kilobytes on the wire whatever it inflates to. Zero is no
+	// limit.
+	MaxInflatedSize int64
+
+	// MaxArtifacts is the most artifacts that are downloaded of the run.
+	// Zero is no limit.
+	MaxArtifacts int
 }
 
 // WithRunURL configures the collector from a workflow run locator:
@@ -142,6 +161,52 @@ func WithExtensions(exts ...string) optFn {
 func WithRetries(n uint) optFn {
 	return func(c *Collector) error {
 		c.Options.Retries = n
+		return nil
+	}
+}
+
+// WithEnvironmentToken says whether a collector given no token falls back
+// to the GITHUB_TOKEN / GH_TOKEN environment variables. It does unless told
+// not to.
+func WithEnvironmentToken(use bool) optFn {
+	return func(c *Collector) error {
+		c.Options.NoEnvironmentToken = !use
+		return nil
+	}
+}
+
+// WithMaxTotalSize sets the most, in bytes, that is downloaded of the
+// run's artifacts. Zero is no limit.
+func WithMaxTotalSize(size int64) optFn {
+	return func(c *Collector) error {
+		if size < 0 {
+			return fmt.Errorf("invalid total size limit %d", size)
+		}
+		c.Options.MaxTotalSize = size
+		return nil
+	}
+}
+
+// WithMaxInflatedSize sets the most, in bytes, that one archive may hold
+// once inflated: an artifact's, or one found inside it. Zero is no limit.
+func WithMaxInflatedSize(size int64) optFn {
+	return func(c *Collector) error {
+		if size < 0 {
+			return fmt.Errorf("invalid inflated size limit %d", size)
+		}
+		c.Options.MaxInflatedSize = size
+		return nil
+	}
+}
+
+// WithMaxArtifacts sets the most artifacts that are downloaded of the run.
+// Zero is no limit.
+func WithMaxArtifacts(n int) optFn {
+	return func(c *Collector) error {
+		if n < 0 {
+			return fmt.Errorf("invalid artifact limit %d", n)
+		}
+		c.Options.MaxArtifacts = n
 		return nil
 	}
 }

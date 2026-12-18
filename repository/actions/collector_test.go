@@ -68,6 +68,9 @@ type fakeGitHub struct {
 
 	// failListings makes that many listing requests fail with a 500 first.
 	failListings atomic.Int32
+	// refuse makes every listing answer 403, as GitHub does for a token
+	// that may not read the run.
+	refuse atomic.Bool
 	// direct serves archives from the API host instead of redirecting.
 	direct bool
 
@@ -95,6 +98,10 @@ func newFakeGitHub(t *testing.T, listing []artifact, archives map[int64][]byte) 
 		f.apiAuth = append(f.apiAuth, r.Header.Get("Authorization"))
 		f.pages = append(f.pages, r.URL.Query().Get("page"))
 		f.mu.Unlock()
+		if f.refuse.Load() {
+			http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
+			return
+		}
 		if f.failListings.Add(-1) >= 0 {
 			http.Error(w, "boom", http.StatusInternalServerError)
 			return
@@ -284,23 +291,118 @@ func TestFetch(t *testing.T) {
 		require.Equal(t, []int64{1, 2, 7}, downloads)
 	})
 
-	t.Run("rejects-oversized-artifacts", func(t *testing.T) {
+	t.Run("skips-oversized-artifacts", func(t *testing.T) {
 		t.Parallel()
 		gh := standardRun(t)
-		_, err := gh.collector(t).Fetch(t.Context(), attestation.FetchOptions{MaxReadSize: 64})
-		require.ErrorContains(t, err, "exceeds max read size")
+		c := gh.collector(t)
+		atts, err := c.Fetch(t.Context(), attestation.FetchOptions{MaxReadSize: 64})
+		require.NoError(t, err, "an artifact over the limit must not fail the run")
+		require.Empty(t, atts)
 		downloads, _, _, _ := gh.seen()
 		require.Empty(t, downloads, "oversized artifacts must not be downloaded")
+		require.Len(t, c.Skipped(), 4, "every wanted artifact is named")
+		require.Contains(t, c.Skipped()[0], "results.intoto.json")
+		require.Contains(t, c.Skipped()[0], "over the read limit of 64")
 	})
 
-	t.Run("rejects-understated-sizes", func(t *testing.T) {
+	t.Run("reads-the-rest-of-a-run-with-one-large-artifact", func(t *testing.T) {
+		t.Parallel()
+		gh := standardRun(t)
+		gh.listing[2].SizeInBytes = 1 << 40 // nested.zip, said to be a terabyte
+		c := gh.collector(t)
+		atts, err := c.Fetch(t.Context(), attestation.FetchOptions{})
+		require.NoError(t, err)
+		require.Len(t, atts, 5, "the other three artifacts are read")
+		require.Len(t, c.Skipped(), 1)
+		require.Contains(t, c.Skipped()[0], "nested.zip")
+
+		// Skipped is of the last fetch alone.
+		gh.listing[2].SizeInBytes = 1
+		_, err = c.Fetch(t.Context(), attestation.FetchOptions{})
+		require.NoError(t, err)
+		require.Empty(t, c.Skipped())
+	})
+
+	t.Run("skips-understated-sizes", func(t *testing.T) {
 		t.Parallel()
 		gh := standardRun(t)
 		for i := range gh.listing {
 			gh.listing[i].SizeInBytes = 1
 		}
-		_, err := gh.collector(t).Fetch(t.Context(), attestation.FetchOptions{MaxReadSize: 64})
-		require.ErrorContains(t, err, "exceeds max read size")
+		c := gh.collector(t)
+		atts, err := c.Fetch(t.Context(), attestation.FetchOptions{MaxReadSize: 64})
+		require.NoError(t, err)
+		require.Empty(t, atts)
+		require.Len(t, c.Skipped(), 4)
+		require.Contains(t, c.Skipped()[0], "larger than it was listed")
+	})
+
+	t.Run("bounds-what-is-downloaded-of-a-run", func(t *testing.T) {
+		t.Parallel()
+		gh := standardRun(t)
+		c := gh.collector(t, WithMaxArtifacts(2))
+		atts, err := c.Fetch(t.Context(), attestation.FetchOptions{})
+		require.NoError(t, err)
+		require.Len(t, atts, 3, "the first two wanted artifacts: one statement and two lines")
+		downloads, _, _, _ := gh.seen()
+		require.Equal(t, []int64{1, 2}, downloads)
+		require.Len(t, c.Skipped(), 2)
+		require.Contains(t, c.Skipped()[0], "over the limit of 2 artifacts")
+
+		gh = standardRun(t)
+		first := gh.listing[0].SizeInBytes
+		c = gh.collector(t, WithMaxTotalSize(first))
+		atts, err = c.Fetch(t.Context(), attestation.FetchOptions{})
+		require.NoError(t, err)
+		require.Len(t, atts, 1)
+		downloads, _, _, _ = gh.seen()
+		require.Equal(t, []int64{1}, downloads, "what would go past the total is not downloaded")
+		require.Len(t, c.Skipped(), 3)
+	})
+
+	t.Run("skips-an-archive-that-inflates-past-the-limit", func(t *testing.T) {
+		t.Parallel()
+		// Highly compressible: small on the wire, large once inflated.
+		bomb := zipArchive(t, map[string][]byte{"big.json": bytes.Repeat([]byte("a"), 1<<20)})
+		good := zipArchive(t, map[string][]byte{"results.intoto.json": statement(t)})
+		gh := newFakeGitHub(t, []artifact{
+			{ID: 1, Name: "bomb.json", SizeInBytes: int64(len(bomb))},
+			{ID: 2, Name: "results.intoto.json", SizeInBytes: int64(len(good))},
+		}, map[int64][]byte{1: bomb, 2: good})
+		c := gh.collector(t, WithMaxInflatedSize(64<<10))
+		atts, err := c.Fetch(t.Context(), attestation.FetchOptions{})
+		require.NoError(t, err)
+		require.Len(t, atts, 1)
+		require.Len(t, c.Skipped(), 1)
+		require.Contains(t, c.Skipped()[0], "bomb.json")
+		require.Contains(t, c.Skipped()[0], "inflates past")
+	})
+
+	t.Run("skips-what-is-gone-and-what-is-no-archive", func(t *testing.T) {
+		t.Parallel()
+		gh := standardRun(t)
+		delete(gh.archives, 1)               // gone since it was listed
+		gh.archives[2] = []byte("not a zip") // not an archive
+		c := gh.collector(t)
+		atts, err := c.Fetch(t.Context(), attestation.FetchOptions{})
+		require.NoError(t, err)
+		require.Len(t, atts, 3, "nested.zip and mixed.json are still read")
+		require.Len(t, c.Skipped(), 2)
+		require.Contains(t, c.Skipped()[0], "no longer there")
+		require.Contains(t, c.Skipped()[1], "not read")
+	})
+
+	t.Run("a-refused-token-fails-the-fetch-and-says-so", func(t *testing.T) {
+		t.Parallel()
+		gh := standardRun(t)
+		gh.refuse.Store(true)
+		_, err := gh.collector(t, WithRetries(3)).Fetch(t.Context(), attestation.FetchOptions{})
+		var refusal *APIError
+		require.ErrorAs(t, err, &refusal)
+		require.Equal(t, http.StatusForbidden, refusal.StatusCode)
+		require.Contains(t, refusal.Message, "not accessible")
+		_, pages, _, _ := gh.seen()
+		require.Len(t, pages, 1, "a refusal is not retried")
 	})
 
 	t.Run("paginates-listings", func(t *testing.T) {
@@ -387,7 +489,35 @@ func TestFetchRequiresToken(t *testing.T) {
 	c, err := New(WithRunURL("//github.com/example/repo/run/42"))
 	require.NoError(t, err)
 	_, err = c.Fetch(t.Context(), attestation.FetchOptions{})
+	require.ErrorIs(t, err, ErrNoToken)
 	require.ErrorContains(t, err, "token is required")
+}
+
+// A collector told not to look in the environment reads with the token it
+// was given or not at all, whatever the process holds.
+func TestFetchWithoutTheEnvironmentToken(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "the-process-token")
+	t.Setenv("GH_TOKEN", "the-process-token")
+	c, err := New(WithRunURL("//github.com/example/repo/run/42"), WithEnvironmentToken(false))
+	require.NoError(t, err)
+	require.Empty(t, c.token())
+	_, err = c.Fetch(t.Context(), attestation.FetchOptions{})
+	require.ErrorIs(t, err, ErrNoToken)
+
+	given, err := New(WithRunURL("//github.com/example/repo/run/42"), WithEnvironmentToken(false), WithToken("handed"))
+	require.NoError(t, err)
+	require.Equal(t, "handed", given.token())
+
+	fallback, err := New(WithRunURL("//github.com/example/repo/run/42"))
+	require.NoError(t, err)
+	require.Equal(t, "the-process-token", fallback.token())
+
+	_, err = New(WithRunURL("//github.com/example/repo/run/42"), WithMaxTotalSize(-1))
+	require.Error(t, err)
+	_, err = New(WithRunURL("//github.com/example/repo/run/42"), WithMaxArtifacts(-1))
+	require.Error(t, err)
+	_, err = New(WithRunURL("//github.com/example/repo/run/42"), WithMaxInflatedSize(-1))
+	require.Error(t, err)
 }
 
 func TestBuild(t *testing.T) {

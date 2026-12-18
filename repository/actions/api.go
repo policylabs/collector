@@ -160,14 +160,14 @@ func (c *Collector) apiRequest(ctx context.Context, endpoint, token string) (*ht
 func readResponse(resp *http.Response, limit int64) ([]byte, error) {
 	if resp.StatusCode >= 200 && resp.StatusCode <= 299 {
 		if resp.ContentLength > limit {
-			return nil, backoff.Permanent(fmt.Errorf("response (%d bytes) exceeds max read size (%d bytes)", resp.ContentLength, limit))
+			return nil, backoff.Permanent(fmt.Errorf("response (%d bytes) %w (%d bytes)", resp.ContentLength, errTooLarge, limit))
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 		if err != nil {
 			return nil, fmt.Errorf("reading response body: %w", err)
 		}
 		if int64(len(body)) > limit {
-			return nil, backoff.Permanent(fmt.Errorf("response exceeds max read size (%d bytes)", limit))
+			return nil, backoff.Permanent(fmt.Errorf("response %w (%d bytes)", errTooLarge, limit))
 		}
 		return body, nil
 	}
@@ -176,12 +176,27 @@ func readResponse(resp *http.Response, limit int64) ([]byte, error) {
 	if err != nil {
 		body = nil
 	}
-	err = fmt.Errorf("github returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	err = &APIError{StatusCode: resp.StatusCode, Message: strings.TrimSpace(string(body))}
 	if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode >= 400 && resp.StatusCode < 500 {
 		return nil, backoff.Permanent(err)
 	}
 	return nil, err
 }
+
+// APIError is GitHub's refusal of a request: the status it answered and
+// what it said. A caller tells a token that may not read the run (401,
+// 403) from a run or an artifact that is not there (404, 410) by it.
+type APIError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("github returned HTTP %d: %s", e.StatusCode, e.Message)
+}
+
+// errTooLarge marks what is over a size limit: skipped, not failed on.
+var errTooLarge = errors.New("exceeds max read size")
 
 // withRetry runs op with exponential backoff, attempting it up to retries+1
 // times. Errors wrapped with backoff.Permanent stop the retry loop early.
