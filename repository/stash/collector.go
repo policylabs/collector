@@ -8,6 +8,8 @@ package stash
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/policylabs/collector/envelope"
+	"github.com/policylabs/collector/repository"
 )
 
 // TypeMoniker is the string identifying the stash repository type.
@@ -42,8 +45,9 @@ const (
 	AnnotationOriginRetrievedAt = "github.com/carabiner-dev/stash/origin-retrieved-at"
 )
 
-// Ensure the collector implements the fetcher interfaces.
+// Ensure the collector implements the fetcher interfaces, and stores.
 var (
+	_ attestation.Storer                           = (*Collector)(nil)
 	_ attestation.Fetcher                          = (*Collector)(nil)
 	_ attestation.FetcherBySubject                 = (*Collector)(nil)
 	_ attestation.FetcherByPredicateType           = (*Collector)(nil)
@@ -162,6 +166,56 @@ func buildClient(opts *Options) (stashclient.StashClient, error) {
 		BaseURL: opts.URL,
 		Token:   opts.Token,
 	})
+}
+
+// Store implements the attestation.Storer interface: the envelopes are
+// uploaded to the configured organization and namespace, each as it
+// marshals to JSON.
+//
+// They go up in one call. Stash answers for each on its own, so one it
+// refuses does not stop the rest: the ones that could not be marshaled or
+// that stash refused are reported together in a StoreError, by their
+// position in envelopes. An attestation stash already holds counts as
+// stored: it is there.
+func (c *Collector) Store(ctx context.Context, _ attestation.StoreOptions, envelopes []attestation.Envelope) error {
+	if len(envelopes) == 0 {
+		return nil
+	}
+
+	serr := repository.NewStoreError()
+	payloads := make([][]byte, 0, len(envelopes))
+	positions := make([]int, 0, len(envelopes)) // payload → index in envelopes
+	for i, env := range envelopes {
+		data, err := json.Marshal(env)
+		if err != nil {
+			serr.Failed[i] = fmt.Errorf("marshaling envelope: %w", err)
+			continue
+		}
+		payloads = append(payloads, data)
+		positions = append(positions, i)
+	}
+	if len(payloads) == 0 {
+		return serr.ErrorOrNil()
+	}
+
+	results, err := c.client.UploadAttestations(ctx, c.Options.Org, c.Options.Namespace, payloads)
+	if err != nil {
+		for _, i := range positions {
+			serr.Failed[i] = fmt.Errorf("uploading to stash: %w", err)
+		}
+		return serr.ErrorOrNil()
+	}
+	for n, i := range positions {
+		switch {
+		case n >= len(results) || results[n] == nil:
+			serr.Failed[i] = errors.New("stash did not say what became of the attestation")
+		case results[n].Error != "":
+			serr.Failed[i] = fmt.Errorf("stash refused the attestation: %s", results[n].Error)
+		default:
+			serr.Stored++
+		}
+	}
+	return serr.ErrorOrNil()
 }
 
 // Fetch retrieves attestations from the configured organization/namespace.
