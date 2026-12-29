@@ -1,6 +1,6 @@
 module github.com/policylabs/collector
 
-go 1.27
+go 1.26.0
 
 require (
 	github.com/carabiner-dev/ghrfs v0.3.10
@@ -11,7 +11,7 @@ require (
 	github.com/carabiner-dev/osv v0.1.2
 	github.com/carabiner-dev/sbomfs v0.2.1
 	github.com/carabiner-dev/spdx3 v0.1.0
-	github.com/carabiner-dev/stash v0.1.0
+	github.com/carabiner-dev/stash v0.1.1
 	github.com/carabiner-dev/vcslocator v0.5.3
 	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/github/smimesign v0.2.0
@@ -36,7 +36,7 @@ require (
 	github.com/sigstore/gitsign v0.17.1
 	github.com/sigstore/protobuf-specs v0.5.2
 	github.com/sigstore/rekor v1.5.4
-	github.com/sigstore/sigstore v1.11.4
+	github.com/sigstore/sigstore v1.10.11
 	github.com/sigstore/sigstore-go v1.3.0
 	github.com/sirupsen/logrus v1.10.2
 	github.com/stretchr/testify v1.12.1
@@ -85,7 +85,7 @@ require (
 	github.com/aws/smithy-go v1.27.3 // indirect
 	github.com/blang/semver/v4 v4.0.0 // indirect
 	github.com/carabiner-dev/command v0.3.5 // indirect
-	github.com/carabiner-dev/deadrop v0.0.0-20261226210533-fcfed47e0784 // indirect
+	github.com/carabiner-dev/deadrop v0.0.0-20261229003506-d28be1e1bb2d // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/chainguard-dev/clog v1.8.1 // indirect
