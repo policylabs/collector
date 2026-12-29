@@ -17,7 +17,7 @@ require (
 	github.com/github/smimesign v0.2.0
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.5
-	github.com/go-openapi/strfmt v0.28.1
+	github.com/go-openapi/strfmt v0.28.2
 	github.com/go-openapi/swag/conv v0.31.0
 	github.com/gogo/protobuf v1.3.2
 	github.com/google/go-containerregistry v0.22.1
@@ -28,8 +28,8 @@ require (
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/openvex/go-vex v0.2.10
 	github.com/package-url/packageurl-go v0.1.7
-	github.com/policylabs/attestation v0.3.1
-	github.com/policylabs/predicates v0.6.2
+	github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af
+	github.com/policylabs/predicates v0.6.3
 	github.com/policylabs/signer v0.8.1
 	github.com/protobom/protobom v0.7.0
 	github.com/regclient/regclient v0.12.0
@@ -45,7 +45,7 @@ require (
 )
 
 require (
-	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 // indirect
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2 // indirect
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth v0.20.0 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.2.8 // indirect
@@ -178,7 +178,7 @@ require (
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	github.com/policylabs/policy v0.6.1-0.20261202205008-3ff625e4e4d9 // indirect
+	github.com/policylabs/policy v0.7.1 // indirect
 	github.com/ryanuber/go-glob v1.0.0 // indirect
 	github.com/sassoftware/relic/v8 v8.2.0 // indirect
 	github.com/secure-systems-lab/go-securesystemslib v0.11.1 // indirect
