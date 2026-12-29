@@ -4,9 +4,12 @@
 package stash
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"testing"
@@ -16,6 +19,10 @@ import (
 	ita "github.com/in-toto/attestation/go/v1"
 	"github.com/policylabs/attestation"
 	"github.com/stretchr/testify/require"
+
+	"github.com/policylabs/collector/envelope"
+	"github.com/policylabs/collector/internal/envtest"
+	"github.com/policylabs/collector/repository"
 )
 
 const (
@@ -351,4 +358,115 @@ func TestFetchSetsTheOriginStashKnows(t *testing.T) {
 		require.Equal(t, "note", half.GetAnnotations().GetFields()[AnnotationOriginType].GetStringValue())
 		require.NotContains(t, half.GetAnnotations().GetFields(), AnnotationOriginRetrievedAt)
 	}
+}
+
+// uploadingStash records what is uploaded and answers as scripted: results
+// by position, or an error for the whole call.
+type uploadingStash struct {
+	stashclient.StashClient
+
+	org, namespace string
+	uploaded       [][]byte
+	results        []*stashclient.UploadResult
+	err            error
+}
+
+func (u *uploadingStash) UploadAttestations(_ context.Context, org, namespace string, attestations [][]byte) ([]*stashclient.UploadResult, error) {
+	u.org, u.namespace = org, namespace
+	u.uploaded = attestations
+	if u.err != nil {
+		return nil, u.err
+	}
+	if u.results != nil {
+		return u.results, nil
+	}
+	out := make([]*stashclient.UploadResult, len(attestations))
+	for i := range attestations {
+		out[i] = &stashclient.UploadResult{AttestationID: "att-" + strconv.Itoa(i)}
+	}
+	return out, nil
+}
+
+// storable parses n bare statements into envelopes the collector can
+// marshal back.
+func storable(t *testing.T, n int) []attestation.Envelope {
+	t.Helper()
+	var out []attestation.Envelope
+	for i := range n {
+		envs, err := envelope.Parsers.Parse(bytes.NewReader(bareStatement("https://example.com/predicate/v" + strconv.Itoa(i))))
+		require.NoError(t, err)
+		out = append(out, envs...)
+	}
+	require.Len(t, out, n)
+	return out
+}
+
+func TestStoreUploadsToTheNamespace(t *testing.T) {
+	t.Parallel()
+	fake := &uploadingStash{}
+	c, err := New(WithOrg(testOrg), WithNamespace("project:widgets"), WithClient(fake))
+	require.NoError(t, err)
+
+	envs := storable(t, 2)
+	require.NoError(t, c.Store(t.Context(), attestation.StoreOptions{}, envs))
+	require.Equal(t, testOrg, fake.org)
+	require.Equal(t, "project:widgets", fake.namespace)
+	require.Len(t, fake.uploaded, 2)
+	for i, data := range fake.uploaded {
+		want, err := json.Marshal(envs[i])
+		require.NoError(t, err)
+		require.JSONEq(t, string(want), string(data))
+	}
+
+	// Nothing to store is nothing to upload.
+	fake.uploaded = nil
+	require.NoError(t, c.Store(t.Context(), attestation.StoreOptions{}, nil))
+	require.Nil(t, fake.uploaded)
+}
+
+// One envelope that cannot be marshaled, and one stash refuses, do not stop
+// the others: the error says which failed, by their position.
+func TestStoreSkipsFailingEnvelopes(t *testing.T) {
+	t.Parallel()
+	fake := &uploadingStash{results: []*stashclient.UploadResult{
+		{AttestationID: "a"},
+		{Error: "namespace is read-only"},
+		{AttestationID: "c", Existed: true},
+	}}
+	c, err := New(WithOrg(testOrg), WithClient(fake))
+	require.NoError(t, err)
+
+	good := storable(t, 3)
+	envs := []attestation.Envelope{good[0], envtest.Unserializable{}, good[1], good[2]}
+	err = c.Store(t.Context(), attestation.StoreOptions{}, envs)
+	var serr *repository.StoreError
+	require.ErrorAs(t, err, &serr)
+	// The first and the one stash already held are stored.
+	require.Equal(t, 2, serr.Stored)
+	require.Len(t, serr.Failed, 2)
+	require.ErrorIs(t, serr.Failed[1], envtest.ErrUnserializable)
+	require.ErrorContains(t, serr.Failed[2], "namespace is read-only")
+	require.Len(t, fake.uploaded, 3)
+}
+
+func TestStoreReportsAFailedUpload(t *testing.T) {
+	t.Parallel()
+	c, err := New(WithOrg(testOrg), WithClient(&uploadingStash{err: errors.New("permission denied")}))
+	require.NoError(t, err)
+
+	err = c.Store(t.Context(), attestation.StoreOptions{}, storable(t, 2))
+	var serr *repository.StoreError
+	require.ErrorAs(t, err, &serr)
+	require.True(t, serr.AllFailed())
+	require.Len(t, serr.Failed, 2)
+	require.ErrorContains(t, serr.Failed[0], "permission denied")
+
+	// Fewer answers than attestations: the ones not answered for failed.
+	short := &uploadingStash{results: []*stashclient.UploadResult{{AttestationID: "a"}}}
+	c, err = New(WithOrg(testOrg), WithClient(short))
+	require.NoError(t, err)
+	err = c.Store(t.Context(), attestation.StoreOptions{}, storable(t, 2))
+	require.ErrorAs(t, err, &serr)
+	require.Equal(t, 1, serr.Stored)
+	require.Contains(t, serr.Failed, 1)
 }
