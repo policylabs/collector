@@ -1,5 +1,5 @@
-buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 h1:NbnlmV26O7oZ1iM5tsCI+GEx+3ZSdrhvnKQ/eWSrLiY=
-buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2/go.mod h1:TCt1lluMFnctISJXvkIQ4x3ABrPuUKCWKyjKdkJNBpw=
+buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2 h1:9T4vYNf3ELQigBJinwuONI93AksdDBEA2PxnsjbDCOU=
+buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2/go.mod h1:TCt1lluMFnctISJXvkIQ4x3ABrPuUKCWKyjKdkJNBpw=
 buf.build/go/protovalidate v1.4.1 h1:G/AHf1EKrY9E0gXXxkPavEppwZe/7oAVq4rBbSWu0hQ=
 buf.build/go/protovalidate v1.4.1/go.mod h1:rwfPjgeCqK+DsDsBtLUNT1l5uoXl/0KFA632z3wlyCQ=
 cel.dev/cel-go v0.33.2 h1:eAcEdBguc6AFrGbPOyE0g168Uey4kKFW9J6qsBLSeMU=
@@ -231,8 +231,8 @@ github.com/go-openapi/runtime/server-middleware v0.33.5 h1:Kw2mZgKrLrqrq80yP35WP
 github.com/go-openapi/runtime/server-middleware v0.33.5/go.mod h1:f/7HY8zgRWGpXO+aYTCXBtTTuhB+HUjY8L++uqoS5WU=
 github.com/go-openapi/spec v1.0.1 h1:lj2vdGpNDcVgwRc6qXdw6qt/KQpCtSa9tnUH6vpDPDk=
 github.com/go-openapi/spec v1.0.1/go.mod h1:M//GWQGtDUAjnP37gE6fInLgaczB+FatoipV3H1fYw8=
-github.com/go-openapi/strfmt v0.28.1 h1:0BmiQ3qsnDDnsXK5hAY5jSd7x6U5Ji13+t8jp6Q9aYU=
-github.com/go-openapi/strfmt v0.28.1/go.mod h1:vquiO0Z4wJNR5McBVTaaMxADkzpNtpkGawPpggerR1A=
+github.com/go-openapi/strfmt v0.28.2 h1:5xwIRqnxLqYSrO4MroFzy9wehE2B0WwQKEhVjA3xMJE=
+github.com/go-openapi/strfmt v0.28.2/go.mod h1:RF1LxGo529ZO490fwO9Dz0x+ofiIVF6LQOmV8sQzVSY=
 github.com/go-openapi/swag v0.28.0 h1:xkgbOSKj6DZziNpyqRRAOt3GJGtgjgsd2RoyT30VWuw=
 github.com/go-openapi/swag/conv v0.31.0 h1:QLGtOhf92pJIiKinVcHLiXJlDCxuXM+5tKxzyYmRwCw=
 github.com/go-openapi/swag/conv v0.31.0/go.mod h1:Xi6Ldq13GYlZPVAWY0T4HkVJ838WWiSC7CKDn4Vx7T0=
@@ -452,12 +452,12 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 h1:Jamvg5psRIccs7FGNTlIRMkT8wgtp5eCXdBlqhYGL6U=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/policylabs/attestation v0.3.1 h1:dxHWrTpRNGIWeH3zTeDlAAHJet82U6AwBw2ZHlBU498=
-github.com/policylabs/attestation v0.3.1/go.mod h1:z5gJ2M2aAkByYxMLqoOIY31KvAOIX+Ys4ZW2HavM3/o=
-github.com/policylabs/policy v0.6.1-0.20261202205008-3ff625e4e4d9 h1:8EEpeXCuRpHXPjDHtsIqT+AvDMz4Ya36pOd+5JsqpDk=
-github.com/policylabs/policy v0.6.1-0.20261202205008-3ff625e4e4d9/go.mod h1:xEnJJ0PBBlWmDJxeqSgk3AgDfQQMvDZA6UY5ZpernIY=
-github.com/policylabs/predicates v0.6.2 h1:UVBszg3Be/ogkgkGGHCTigng18sgUSZvixKtyVuQUtM=
-github.com/policylabs/predicates v0.6.2/go.mod h1:8K8MGQchJXVlVkJxp6p5dwCKkIJDNoXriag835kIjZs=
+github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af h1:tgr2XQF7PZo/mPsQVQ2M/SKEb2zCh5B+OZmOtLh4YVI=
+github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af/go.mod h1:z5gJ2M2aAkByYxMLqoOIY31KvAOIX+Ys4ZW2HavM3/o=
+github.com/policylabs/policy v0.7.1 h1:65kx7AoD/QhGKgFF0NAgMogKpfHEtIdE7mtr38s0U34=
+github.com/policylabs/policy v0.7.1/go.mod h1:w4zI3wSG3jMRRMh5bhmCMTGPpiEoIc9dhHhYTUNFGtA=
+github.com/policylabs/predicates v0.6.3 h1:BX9rHTNgmbJJ2nCG0Qel28OS7OSUoI35WObyj9aOgg0=
+github.com/policylabs/predicates v0.6.3/go.mod h1:zh5rLlYiukscEOTPUJ11C9C1TzgsEyrQus73PY4sCJc=
 github.com/policylabs/signer v0.8.1 h1:ipkQiPjcPHXdmH9y+yvFG4lvm3/4Iffi7UhjG0h6eMU=
 github.com/policylabs/signer v0.8.1/go.mod h1:okJmFGr2yF15lEXIICHJ+DpIiiA9LyS8KUWI2C1q6mY=
 github.com/protobom/protobom v0.7.0 h1:xz5DQApHoOGKLYYXcwfXYB7RoZgZl1/H2674AoqJ0x8=
