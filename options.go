@@ -115,6 +115,18 @@ func WithKeepContent(keep bool) FetchOptionsFunc {
 	}
 }
 
+// WithGitDigestEquivalence asks the repositories to return also the
+// attestations that state the id of a git object the other way: a commit
+// asked for as sha1 and stated as gitCommit, or the reverse (see
+// attestation.EquivalentDigestAlgorithms). The subjects reach each
+// repository as they were asked for, and each honors it the way its source
+// is best asked.
+func WithGitDigestEquivalence(equivalent bool) FetchOptionsFunc {
+	return func(o *attestation.FetchOptions) {
+		o.GitDigestEquivalence = equivalent
+	}
+}
+
 // WithKeys registers verification keys at the agent level. Before each fetch,
 // the agent distributes these keys to any repository that implements repository.SignatureVerifier.
 func WithKeys(keys ...key.PublicKeyProvider) InitFunction {

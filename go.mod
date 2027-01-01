@@ -28,7 +28,7 @@ require (
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/openvex/go-vex v0.2.10
 	github.com/package-url/packageurl-go v0.1.7
-	github.com/policylabs/attestation v0.3.2-0.20261211003600-09477f96d2af
+	github.com/policylabs/attestation v0.3.2
 	github.com/policylabs/predicates v0.6.3
 	github.com/policylabs/signer v0.8.1
 	github.com/protobom/protobom v0.7.0

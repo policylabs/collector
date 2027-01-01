@@ -242,14 +242,7 @@ func (agent *Agent) FetchAttestationsBySubject(ctx context.Context, subjects []a
 
 		// Only fetch from repositories if cache re-check still empty.
 		if len(ret) == 0 {
-			m := []map[string]string{}
-			for _, s := range subjects {
-				m = append(m, s.GetDigest())
-			}
-
-			q := attestation.NewQuery().WithFilter(&filters.SubjectHashMatcher{
-				HashSets: m,
-			})
+			q := attestation.NewQuery().WithFilter(filters.NewSubjectHashMatcher(subjects, opts))
 
 			t := throttler.New(agent.Options.ParallelFetches, len(repos))
 

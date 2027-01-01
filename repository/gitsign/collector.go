@@ -293,15 +293,8 @@ func (c *Collector) FetchByPredicateType(ctx context.Context, opts attestation.F
 // requested subjects, generates a gitsign virtual attestation for each
 // matching commit, and returns them.
 func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOptions, subj []attestation.Subject) ([]attestation.Envelope, error) {
-	commits := map[string]struct{}{}
-	for _, s := range subj {
-		for algo, val := range s.GetDigest() {
-			if algo == intoto.AlgorithmSHA1.String() || algo == intoto.AlgorithmGitCommit.String() {
-				commits[val] = struct{}{}
-			}
-		}
-	}
-
+	// The subjects that are commits, stated as one or as a plain hash.
+	commits := filters.CommitIDs(subj)
 	if len(commits) == 0 {
 		return nil, nil
 	}
@@ -312,7 +305,7 @@ func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOp
 	}
 
 	var ret []attestation.Envelope
-	for hash := range commits {
+	for _, hash := range commits {
 		env, err := c.buildVirtualAttestation(ctx, repo, hash)
 		if err != nil {
 			logrus.Debugf("gitsign: skipping commit %s: %v", hash, err)
@@ -326,13 +319,7 @@ func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOp
 		ret = append(ret, env)
 	}
 
-	matcher := &filters.SubjectHashMatcher{
-		HashSets: make([]map[string]string, 0, len(subj)),
-	}
-	for _, s := range subj {
-		matcher.HashSets = append(matcher.HashSets, s.GetDigest())
-	}
-	ret = attestation.NewQuery().WithFilter(matcher).Run(ret)
+	ret = attestation.NewQuery().WithFilter(filters.NewSubjectHashMatcher(subj, opts)).Run(ret)
 
 	if opts.Limit > 0 && len(ret) > opts.Limit {
 		ret = ret[:opts.Limit]

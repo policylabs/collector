@@ -213,11 +213,7 @@ func (c *Collector) Fetch(ctx context.Context, opts attestation.FetchOptions) ([
 // FetchBySubject returns the attestations whose subjects match any of the
 // digests in subj.
 func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOptions, subj []attestation.Subject) ([]attestation.Envelope, error) {
-	sets := make([]map[string]string, 0, len(subj))
-	for _, s := range subj {
-		sets = append(sets, s.GetDigest())
-	}
-	return c.Fetch(ctx, withFilter(opts, &filters.SubjectHashMatcher{HashSets: sets}))
+	return c.Fetch(ctx, withFilter(opts, filters.NewSubjectHashMatcher(subj, opts)))
 }
 
 // FetchByPredicateType returns the attestations whose predicate type is one

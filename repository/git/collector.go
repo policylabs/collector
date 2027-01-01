@@ -414,13 +414,14 @@ func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOp
 	if err != nil {
 		return nil, err
 	}
-	matcher := &filters.SubjectHashMatcher{HashSets: make([]map[string]string, 0, len(subj))}
-	for _, s := range subj {
-		matcher.HashSets = append(matcher.HashSets, s.GetDigest())
-	}
+	matcher := filters.NewSubjectHashMatcher(subj, opts)
 	objects := attestation.NewQuery().WithFilter(matcher).Run(c.objects)
 	if len(objects) == 0 {
-		for sha := range commitShas(subj) {
+		for _, sha := range filters.CommitIDs(subj) {
+			// Only a full sha can be fetched on demand.
+			if len(sha) != 40 {
+				continue
+			}
 			if env := c.describeCommit(ctx, sha); env != nil {
 				objects = append(objects, env)
 			}
@@ -428,19 +429,6 @@ func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOp
 		objects = attestation.NewQuery().WithFilter(matcher).Run(objects)
 	}
 	return limit(append(c.kept(objects, opts), files...), opts), nil
-}
-
-// commitShas returns the full commit shas the subjects name.
-func commitShas(subj []attestation.Subject) map[string]struct{} {
-	shas := map[string]struct{}{}
-	for _, s := range subj {
-		for _, algo := range []string{"sha1", "gitCommit"} {
-			if v := s.GetDigest()[algo]; len(v) == 40 {
-				shas[v] = struct{}{}
-			}
-		}
-	}
-	return shas
 }
 
 // FetchByPredicateType returns the attestations of the given types, from the

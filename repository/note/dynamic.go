@@ -60,35 +60,10 @@ func (c *Dynamic) Fetch(ctx context.Context, opts attestation.FetchOptions) ([]a
 // with subject hashes.
 func (c *Dynamic) FetchBySubject(ctx context.Context, opts attestation.FetchOptions, subj []attestation.Subject) ([]attestation.Envelope, error) {
 	all := []attestation.Envelope{}
-	commits := map[string]struct{}{}
 
-	matcher := &filters.SubjectHashMatcher{
-		HashSets: []map[string]string{},
-	}
-
-	// Collect all possible commits from the subjects. Since we are dealing with
-	// commits we do the gitCommin <> sha1 hack when one if missing.
-	for _, s := range subj {
-		digests := s.GetDigest()
-		for algo, val := range s.GetDigest() {
-			if algo == intoto.AlgorithmSHA1.String() {
-				commits[val] = struct{}{}
-				if _, ok := digests[intoto.AlgorithmGitCommit.String()]; !ok {
-					digests[intoto.AlgorithmGitCommit.String()] = val
-				}
-			}
-			if algo == intoto.AlgorithmGitCommit.String() {
-				commits[val] = struct{}{}
-				if _, ok := digests[intoto.AlgorithmGitCommit.String()]; !ok {
-					digests[intoto.AlgorithmGitCommit.String()] = val
-				}
-			}
-		}
-
-		matcher.HashSets = append(matcher.HashSets, digests)
-	}
-
-	for commit := range commits {
+	// The notes are read commit by commit: the subjects that are commits,
+	// stated as one or as a plain hash.
+	for _, commit := range filters.CommitIDs(subj) {
 		cAtts, err := c.Options.forCommit(commit).Fetch(ctx, opts)
 		if err != nil {
 			return nil, err
@@ -96,6 +71,7 @@ func (c *Dynamic) FetchBySubject(ctx context.Context, opts attestation.FetchOpti
 		all = append(all, cAtts...)
 	}
 
+	matcher := filters.NewSubjectHashMatcher(subj, opts)
 	return attestation.NewQuery().WithFilter(matcher).Run(all), nil
 }
 

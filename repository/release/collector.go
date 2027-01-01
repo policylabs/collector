@@ -234,11 +234,7 @@ type releaseLookup struct {
 
 // FetchBySubject retrieves the release attestations matching the subjects.
 func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOptions, subj []attestation.Subject) ([]attestation.Envelope, error) {
-	sets := make([]map[string]string, 0, len(subj))
-	for _, s := range subj {
-		sets = append(sets, s.GetDigest())
-	}
-	return c.Fetch(ctx, withFilter(opts, &filters.SubjectHashMatcher{HashSets: sets}))
+	return c.Fetch(ctx, withFilter(opts, filters.NewSubjectHashMatcher(subj, opts)))
 }
 
 // FetchByPredicateType retrieves the release attestations of the given types.
