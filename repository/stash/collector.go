@@ -226,12 +226,15 @@ func (c *Collector) Fetch(ctx context.Context, opts attestation.FetchOptions) ([
 // FetchBySubject retrieves the attestations matching any of the subjects.
 // Stash compares digest filters conjunctively, so a subject carrying several
 // digests (e.g. the same commit as both sha1 and gitCommit) is queried one
-// digest at a time and the matches are merged.
+// digest at a time and the matches are merged. With the equivalence of git
+// digests (FetchOptions.GitDigestEquivalence) stash itself also answers
+// what states a git object's id the other way; without it, each digest is
+// asked for under its algorithm alone.
 func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOptions, subjects []attestation.Subject) ([]attestation.Envelope, error) {
 	if len(subjects) == 0 {
 		return c.Fetch(ctx, opts)
 	}
-	return c.query(ctx, opts, subjectFilters("", subjects))
+	return c.query(ctx, opts, subjectFilters("", subjects, opts))
 }
 
 // FetchByPredicateType retrieves the attestations carrying any of the
@@ -258,7 +261,7 @@ func (c *Collector) FetchByPredicateTypeAndSubject(ctx context.Context, opts att
 	}
 	var filters []*stashclient.Filters
 	for _, pt := range predicateTypes {
-		filters = append(filters, subjectFilters(string(pt), subjects)...)
+		filters = append(filters, subjectFilters(string(pt), subjects, opts)...)
 	}
 	return c.query(ctx, opts, filters)
 }
@@ -267,7 +270,7 @@ func (c *Collector) FetchByPredicateTypeAndSubject(ctx context.Context, opts att
 // name/uri filter for subjects that carry no digest), each stamped with the
 // given predicate type when non-empty. Subjects with nothing filterable are
 // skipped rather than matching everything.
-func subjectFilters(predicateType string, subjects []attestation.Subject) []*stashclient.Filters {
+func subjectFilters(predicateType string, subjects []attestation.Subject, opts attestation.FetchOptions) []*stashclient.Filters {
 	var out []*stashclient.Filters
 	for _, subject := range subjects {
 		if subject == nil {
@@ -289,6 +292,11 @@ func subjectFilters(predicateType string, subjects []attestation.Subject) []*sta
 			out = append(out, &stashclient.Filters{
 				PredicateType: predicateType,
 				SubjectDigest: map[string]string{algo: value},
+				// Stash matches a git object's id and the plain hash it
+				// is by itself: the digest is sent as asked for, and the
+				// equivalence is turned off when the fetch does not want
+				// it.
+				ExactDigestAlgorithm: !opts.GitDigestEquivalence,
 			})
 		}
 	}

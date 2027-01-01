@@ -202,12 +202,37 @@ func TestSubjectFiltersSkipsEmptySubjects(t *testing.T) {
 	filters := subjectFilters("", []attestation.Subject{
 		digestSubject(nil), // nothing filterable: must not match everything
 		&ita.ResourceDescriptor{Name: "named"},
-	})
+	}, attestation.FetchOptions{})
 	if len(filters) != 1 {
 		t.Fatalf("built %d filters, want 1 (the named subject)", len(filters))
 	}
 	if filters[0].SubjectName != "named" {
 		t.Fatalf("filter subject name = %q", filters[0].SubjectName)
+	}
+}
+
+// A digest reaches stash as it was asked for, one filter each, and the
+// fetch says if stash matches a git object's id and the plain hash it is.
+func TestSubjectFiltersGitDigestEquivalence(t *testing.T) {
+	subjects := []attestation.Subject{digestSubject(map[string]string{"gitCommit": testCommit})}
+
+	for name, tc := range map[string]struct {
+		opts  attestation.FetchOptions
+		exact bool
+	}{
+		"equivalent":          {attestation.FetchOptions{GitDigestEquivalence: true}, false},
+		"the algorithm alone": {attestation.FetchOptions{}, true},
+	} {
+		filters := subjectFilters("", subjects, tc.opts)
+		if len(filters) != 1 {
+			t.Fatalf("%s: built %d filters, want 1: nothing is added to the subject", name, len(filters))
+		}
+		if got := filters[0].SubjectDigest; len(got) != 1 || got["gitCommit"] != testCommit {
+			t.Errorf("%s: digest = %v, want the commit as asked for", name, got)
+		}
+		if filters[0].ExactDigestAlgorithm != tc.exact {
+			t.Errorf("%s: exact algorithm = %v, want %v", name, filters[0].ExactDigestAlgorithm, tc.exact)
+		}
 	}
 }
 
