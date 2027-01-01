@@ -155,7 +155,8 @@ func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOp
 	}
 
 	return attestation.NewQuery().WithFilter(&filters.SubjectHashMatcher{
-		HashSets: hashSets,
+		HashSets:             hashSets,
+		GitDigestEquivalence: opts.GitDigestEquivalence,
 	}).Run(all), nil
 }
 

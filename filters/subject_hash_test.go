@@ -162,3 +162,63 @@ func TestSubjectHashMatcher(t *testing.T) {
 		})
 	}
 }
+
+func TestSubjectHashMatcherGitDigestEquivalence(t *testing.T) {
+	t.Parallel()
+	const (
+		commit       = "e67eddfacbd2e8eefec191410bcce469079bc186"
+		sha256Commit = "8c61b87a505474105dd251fe05ab43c8278675f4667bde245ad89992b926f8f9"
+	)
+	envelope := func(digest map[string]string) attestation.Envelope {
+		statement := intoto.NewStatement()
+		statement.AddSubject(&gointoto.ResourceDescriptor{Digest: digest})
+		return &bare.Envelope{Statement: statement}
+	}
+
+	for _, tc := range []struct {
+		name           string
+		wanted, stated map[string]string
+		// strict is the answer without the equivalence, equivalent with it.
+		strict, equivalent bool
+	}{
+		{"a commit asked as sha1", map[string]string{"sha1": commit}, map[string]string{"gitCommit": commit}, false, true},
+		{"a sha1 asked as a commit", map[string]string{"gitCommit": commit}, map[string]string{"sha1": commit}, false, true},
+		{"a sha256 commit asked as sha256", map[string]string{"sha256": sha256Commit}, map[string]string{"gitCommit": sha256Commit}, false, true},
+		{"a tree asked as sha1", map[string]string{"sha1": commit}, map[string]string{"gitTree": commit}, false, true},
+		{"a tree asked as a commit", map[string]string{"gitCommit": commit}, map[string]string{"gitTree": commit}, false, false},
+		{"the same algorithm", map[string]string{"gitCommit": commit}, map[string]string{"gitCommit": commit}, true, true},
+		{"the same algorithm, another value", map[string]string{"sha1": commit}, map[string]string{"sha1": sha256Commit[:40], "gitCommit": commit}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			subjects := []attestation.Subject{&gointoto.ResourceDescriptor{Digest: tc.wanted}}
+			strict := NewSubjectHashMatcher(subjects, attestation.FetchOptions{})
+			require.Equal(t, tc.strict, strict.Matches(envelope(tc.stated)))
+			equivalent := NewSubjectHashMatcher(subjects, attestation.FetchOptions{GitDigestEquivalence: true})
+			require.Equal(t, tc.equivalent, equivalent.Matches(envelope(tc.stated)))
+		})
+	}
+}
+
+func TestCommitIDs(t *testing.T) {
+	t.Parallel()
+	const (
+		commit       = "e67eddfacbd2e8eefec191410bcce469079bc186"
+		other        = "a67eddfacbd2e8eefec191410bcce469079bc186"
+		sha256Commit = "8c61b87a505474105dd251fe05ab43c8278675f4667bde245ad89992b926f8f9"
+	)
+	subjects := []attestation.Subject{
+		&gointoto.ResourceDescriptor{Digest: map[string]string{"gitCommit": commit, "sha1": commit}},
+		&gointoto.ResourceDescriptor{Digest: map[string]string{"sha1": other}},
+		&gointoto.ResourceDescriptor{Digest: map[string]string{"sha256": sha256Commit}},
+		&gointoto.ResourceDescriptor{Digest: map[string]string{"gitCommit": "e67eddf"}},
+		// Not commits: another kind of object, a hash that is not whole,
+		// another algorithm.
+		&gointoto.ResourceDescriptor{Digest: map[string]string{"gitTree": "b67eddfacbd2e8eefec191410bcce469079bc186"}},
+		&gointoto.ResourceDescriptor{Digest: map[string]string{"sha1": "c67eddf"}},
+		&gointoto.ResourceDescriptor{Digest: map[string]string{"sha512": sha256Commit}},
+		nil,
+	}
+	require.Equal(t, []string{sha256Commit, other, "e67eddf", commit}, CommitIDs(subjects))
+	require.Empty(t, CommitIDs(nil))
+}

@@ -335,15 +335,7 @@ func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOp
 		return nil, err
 	}
 
-	matcher := &filters.SubjectHashMatcher{
-		HashSets: []map[string]string{},
-	}
-
-	for _, s := range subj {
-		matcher.HashSets = append(matcher.HashSets, s.GetDigest())
-	}
-
-	return attestation.NewQuery().WithFilter(matcher).Run(all), nil
+	return attestation.NewQuery().WithFilter(filters.NewSubjectHashMatcher(subj, opts)).Run(all), nil
 }
 
 func (c *Collector) FetchByPredicateType(ctx context.Context, opts attestation.FetchOptions, pts []attestation.PredicateType) ([]attestation.Envelope, error) {

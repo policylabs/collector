@@ -141,7 +141,9 @@ func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOp
 	subjects := map[string]string{}
 	for _, s := range subj {
 		for algo, value := range s.GetDigest() {
-			subjects[fmt.Sprintf("%s:%s", strings.ToLower(algo), value)] = s.GetName()
+			for _, a := range queriedAlgorithms(algo, value, opts.GitDigestEquivalence) {
+				subjects[fmt.Sprintf("%s:%s", strings.ToLower(a), value)] = s.GetName()
+			}
 		}
 	}
 	ret := []attestation.Envelope{}
@@ -274,4 +276,28 @@ func (c *Collector) storeEnvelope(ctx context.Context, env attestation.Envelope)
 	}
 	res.Body.Close() //nolint:errcheck,gosec
 	return nil
+}
+
+// queriedAlgorithms returns the algorithms a digest is asked of the API
+// under. The API matches the literal string, so when git digests are
+// equivalent the other way of stating one is a query of its own. Each is a
+// round trip, so only the likely ones are made: the id of a git object is
+// also asked as the plain hash it is, and a sha1 as a commit. A sha256 is
+// asked as it is: it is nearly always the digest of an artifact, and
+// asking for it as each kind of git object would be four more requests
+// for every one.
+func queriedAlgorithms(algo, value string, gitDigestEquivalence bool) []string {
+	if !gitDigestEquivalence {
+		return []string{algo}
+	}
+	equivalent := attestation.EquivalentDigestAlgorithms(algo, value)
+	switch {
+	case len(equivalent) == 2:
+		// A git object: itself and its plain hash.
+		return equivalent
+	case algo == "sha1" && len(equivalent) > 1:
+		return []string{algo, "gitCommit"}
+	default:
+		return []string{algo}
+	}
 }

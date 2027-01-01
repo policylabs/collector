@@ -143,13 +143,7 @@ func (c *Collector) Fetch(ctx context.Context, opts attestation.FetchOptions) ([
 // FetchBySubject calls the attestation reader with a filter preconfigured
 // with subject hashes.
 func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOptions, subj []attestation.Subject) ([]attestation.Envelope, error) {
-	matcher := &filters.SubjectHashMatcher{
-		HashSets: []map[string]string{},
-	}
-
-	for _, s := range subj {
-		matcher.HashSets = append(matcher.HashSets, s.GetDigest())
-	}
+	matcher := filters.NewSubjectHashMatcher(subj, opts)
 
 	atts, err := c.readAttestations(&opts, c.Options.Paths, &attestation.FilterSet{matcher})
 	if err != nil {

@@ -275,20 +275,14 @@ func (c *Collector) Fetch(ctx context.Context, opts attestation.FetchOptions) ([
 var errLimitReached = errors.New("limit reached")
 
 func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOptions, subj []attestation.Subject) ([]attestation.Envelope, error) {
-	sets := make([]map[string]string, 0, len(subj))
-	for _, s := range subj {
-		sets = append(sets, s.GetDigest())
-	}
-	filter := filters.SubjectHashMatcher{
-		HashSets: sets,
-	}
+	filter := filters.NewSubjectHashMatcher(subj, opts)
 
 	if opts.Query == nil {
 		opts.Query = &attestation.Query{
-			Filters: []attestation.Filter{&filter},
+			Filters: []attestation.Filter{filter},
 		}
 	} else {
-		opts.Query.Filters = append(opts.Query.Filters, &filter)
+		opts.Query.Filters = append(opts.Query.Filters, filter)
 	}
 
 	return c.Fetch(ctx, opts)

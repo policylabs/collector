@@ -163,14 +163,7 @@ func (c *Collector) FetchBySubject(ctx context.Context, opts attestation.FetchOp
 		}
 	}
 
-	m := make([]map[string]string, 0, len(subj))
-	for _, s := range subj {
-		m = append(m, s.GetDigest())
-	}
-
-	return attestation.NewQuery().WithFilter(&filters.SubjectHashMatcher{
-		HashSets: m,
-	}).Run(all), nil
+	return attestation.NewQuery().WithFilter(filters.NewSubjectHashMatcher(subj, opts)).Run(all), nil
 }
 
 // FetchByPredicateType handles collecting by predicate type. It requires
