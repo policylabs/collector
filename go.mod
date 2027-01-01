@@ -11,7 +11,7 @@ require (
 	github.com/carabiner-dev/osv v0.1.2
 	github.com/carabiner-dev/sbomfs v0.2.1
 	github.com/carabiner-dev/spdx3 v0.1.0
-	github.com/carabiner-dev/stash v0.1.1
+	github.com/carabiner-dev/stash v0.1.2-0.20270101183848-e08be19bf661
 	github.com/carabiner-dev/vcslocator v0.5.3
 	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/github/smimesign v0.2.0
